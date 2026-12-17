@@ -1,0 +1,39 @@
+{
+  "name": "redmine-report-generator",
+  "version": "1.0.0",
+  "description": "Template-driven Redmine engineering report generator (Excel, Word, PDF) with custom fields and image categorization",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server/index.ts",
+    "cli": "tsx src/cli/index.ts",
+    "init-templates": "tsx scripts/generate-word-template.ts",
+    "build": "tsc --noEmit",
+    "build:exe": "tsx scripts/build-sea.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "archiver": "^7.0.1",
+    "commander": "^13.1.0",
+    "cors": "^2.8.5",
+    "docx": "^9.5.0",
+    "docx-templates": "^4.14.1",
+    "dotenv": "^16.4.7",
+    "exceljs": "^4.4.0",
+    "express": "^4.21.2",
+    "handlebars": "^4.7.8",
+    "puppeteer-core": "^24.4.0",
+    "sharp": "^0.33.5",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/archiver": "^6.0.3",
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.13.10",
+    "esbuild": "^0.28.2",
+    "postject": "^1.0.0-alpha.6",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.8"
+  }
+}

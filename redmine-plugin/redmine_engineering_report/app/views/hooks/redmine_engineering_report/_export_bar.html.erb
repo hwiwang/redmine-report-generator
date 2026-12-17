@@ -1,0 +1,131 @@
+<%
+  engine_default = Setting.plugin_redmine_engineering_report['default_excel_template'] || 'sancha-siding'
+  project_slug = @project&.identifier
+  project_name = @project&.name || Setting.app_title
+  active_query_id = @query && !@query.new_record? ? @query.id : nil
+  cf_options = (@query ? @query.available_filters.select { |k, _v| k.start_with?('cf_') } : {})
+%>
+<div id="redmine-eng-report-bar" style="margin:14px 0;padding:12px 14px;border:1px solid #cbd5e1;border-left:4px solid #1b365d;border-radius:6px;background:#f8fafc;">
+  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+    <div>
+      <strong style="color:#1b365d;font-size:13px;">工程报告导出（含自定义属性 &amp; 现场图片）</strong>
+      <span style="color:#64748b;font-size:12px;margin-left:8px;">自动使用当前账号权限与当前列表筛选/勾选项</span>
+    </div>
+    <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;">
+      <select id="rer-mode" style="padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px;">
+        <option value="sancha_xlsx" <%= 'selected' if engine_default == 'sancha-siding' %>>“三查四定”汇总 Excel (17列)</option>
+        <option value="default_xlsx" <%= 'selected' if engine_default != 'sancha-siding' %>>默认双 Sheet Excel 台账</option>
+        <option value="pdf">工程图文报告 (PDF)</option>
+        <option value="docx">工程图文报告 (Word)</option>
+        <option value="all">全部打包 (Excel + Word + PDF)</option>
+      </select>
+      <input id="rer-title" type="text" value="<%= h("#{project_name} 问题汇总报告") %>" placeholder="报告主标题" style="width:220px;padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px;" />
+      <select id="rer-subtitle-field" style="padding:4px 8px;border:1px solid #cbd5e1;border-radius:4px;">
+        <option value="">副标题：无 / 手动</option>
+        <% cf_options.each do |k, meta| %>
+          <option value="<%= h(k) %>">副标题自动取：<%= h(meta[:name]) %></option>
+        <% end %>
+      </select>
+      <button type="button" id="rer-export-btn" style="background:#1b365d;color:#fff;border:none;border-radius:4px;padding:6px 14px;font-weight:bold;cursor:pointer;">
+        一键导出报告
+      </button>
+    </div>
+  </div>
+  <div id="rer-status" style="margin-top:8px;font-size:12px;color:#334155;display:none;"></div>
+</div>
+
+<script>
+(function() {
+  var btn = document.getElementById('rer-export-btn');
+  var statusBox = document.getElementById('rer-status');
+  if (!btn) return;
+
+  function showStatus(html, isErr) {
+    statusBox.style.display = 'block';
+    statusBox.style.color = isErr ? '#b91c1c' : '#1e3a8a';
+    statusBox.innerHTML = html;
+  }
+
+  function collectCheckedIssueIds() {
+    var ids = [];
+    document.querySelectorAll('table.list.issues input[name="ids[]"]:checked').forEach(function(cb) {
+      var val = parseInt(cb.value, 10);
+      if (val > 0) ids.push(val);
+    });
+    return ids;
+  }
+
+  btn.addEventListener('click', function() {
+    btn.disabled = true;
+    showStatus('正在提交导出任务...', false);
+
+    var csrf = document.querySelector('meta[name="csrf-token"]');
+    var token = csrf ? csrf.getAttribute('content') : '';
+
+    var payload = {
+      project_id: <%= project_slug.to_json.html_safe %>,
+      project_name: <%= project_name.to_json.html_safe %>,
+      query_id: <%= active_query_id.to_json.html_safe %>,
+      issue_ids: collectCheckedIssueIds(),
+      report_mode: document.getElementById('rer-mode').value,
+      title_zh: document.getElementById('rer-title').value,
+      subtitle_field: document.getElementById('rer-subtitle-field').value
+    };
+
+    fetch('<%= engineering_report_export_path %>', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': token
+      },
+      body: JSON.stringify(payload)
+    })
+    .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, data: d }; }); })
+    .then(function(res) {
+      if (!res.ok || !res.data.jobId) {
+        throw new Error(res.data.error || '创建导出任务失败');
+      }
+      var jobId = res.data.jobId;
+      var jobToken = res.data.jobToken || '';
+      var poll = function() {
+        var statusUrl = '<%= engineering_report_status_path(job_id: "__JOB__") %>'.replace('__JOB__', encodeURIComponent(jobId));
+        if (jobToken) statusUrl += (statusUrl.indexOf('?') >= 0 ? '&' : '?') + 'job_token=' + encodeURIComponent(jobToken);
+        fetch(statusUrl)
+          .then(function(r) { return r.json(); })
+          .then(function(job) {
+            if (job.status === 'error') {
+              btn.disabled = false;
+              showStatus('导出失败: ' + (job.error || '未知错误'), true);
+              return;
+            }
+            if (job.status === 'done') {
+              btn.disabled = false;
+              var links = [];
+              if (job.zipFile) {
+                links.push('<a href="' + job.zipFile.downloadUrl + '" style="font-weight:bold;margin-right:10px;">打包下载 (' + job.zipFile.filename + ')</a>');
+              }
+              (job.files || []).forEach(function(f) {
+                links.push('<a href="' + f.downloadUrl + '" style="font-weight:bold;margin-right:10px;">下载 ' + f.format.toUpperCase() + ' (' + f.filename + ')</a>');
+              });
+              showStatus('导出完成（共 ' + (job.totalIssues || 0) + ' 条）：' + links.join(' '), false);
+              return;
+            }
+            var lastEv = (job.events && job.events.length) ? job.events[job.events.length - 1] : null;
+            showStatus((lastEv ? '[' + lastEv.percent + '%] ' + lastEv.message : '正在处理...'), false);
+            setTimeout(poll, 900);
+          })
+          .catch(function(err) {
+            btn.disabled = false;
+            showStatus('轮询状态失败: ' + err.message, true);
+          });
+      };
+      poll();
+    })
+    .catch(function(err) {
+      btn.disabled = false;
+      showStatus(err.message, true);
+    });
+  });
+})();
+</script>
+

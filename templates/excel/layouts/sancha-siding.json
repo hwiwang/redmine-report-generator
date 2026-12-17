@@ -1,0 +1,140 @@
+{
+  "id": "sancha-siding",
+  "name": "“三查四定”问题汇总表 (17列分组表头 · 单Sheet打印版)",
+  "description": "17列两级分组表头、白底黑框、嵌图与无闭环图自动回退备注、横向A4适配单页宽打印",
+  "sheetName": "问题汇总",
+  "defaultTitleZh": "工程项目“三查四定”问题汇总表",
+  "requiresJournals": true,
+  "fontFamily": "宋体",
+  "imageCell": {
+    "maxWidthPx": 175,
+    "maxHeightPx": 118,
+    "rowHeightPt": 102
+  },
+  "unitProjectLabel": "单位工程名称：",
+  "unitField": {
+    "matchNames": ["Unit", "单元号", "单元", "Area"],
+    "fallbackKey": "cf_6"
+  },
+  "groupHeaders": [
+    { "startCol": 1, "endCol": 4, "kind": "unitProject", "label": "单位工程名称：", "align": "left" },
+    { "startCol": 5, "endCol": 6, "kind": "label", "label": "缺失内容", "align": "center" },
+    { "startCol": 7, "endCol": 9, "kind": "label", "label": "整改发起", "align": "center" },
+    { "startCol": 10, "endCol": 11, "kind": "label", "label": "整改要求", "align": "center" },
+    { "startCol": 12, "endCol": 14, "kind": "label", "label": "整改闭环", "align": "center" },
+    { "startCol": 15, "endCol": 17, "kind": "label", "label": "责任确认（签字）", "align": "center" }
+  ],
+  "columns": [
+    {
+      "header": "序号",
+      "width": 7,
+      "align": "center",
+      "source": { "kind": "index" }
+    },
+    {
+      "header": "单元号",
+      "width": 14,
+      "align": "center",
+      "source": { "kind": "customField", "matchNames": ["Unit", "单元号", "单元", "Area"], "fallbackKey": "cf_6" }
+    },
+    {
+      "header": "提出专业",
+      "width": 10,
+      "align": "center",
+      "source": { "kind": "customField", "matchNames": ["Discipline", "提出专业", "专业"], "fallbackKey": "cf_9" }
+    },
+    {
+      "header": "检查日期",
+      "width": 13,
+      "align": "center",
+      "source": { "kind": "date", "primaryField": "startDate", "fallbackField": "createdOn", "format": "YYYY/MM/DD" }
+    },
+    {
+      "header": "需整改项目",
+      "width": 28,
+      "align": "center",
+      "source": { "kind": "field", "fieldKey": "subject" }
+    },
+    {
+      "header": "缺失照片",
+      "width": 26,
+      "align": "center",
+      "source": {
+        "kind": "image",
+        "matchSlotNames": ["As-found picture", "As-found", "缺失照片", "整改前照片", "Before"],
+        "fallbackSlotIndex": 0
+      }
+    },
+    {
+      "header": "提出人",
+      "width": 11,
+      "align": "center",
+      "source": { "kind": "field", "fieldKey": "author" }
+    },
+    {
+      "header": "整改方案",
+      "width": 24,
+      "align": "center",
+      "source": { "kind": "field", "fieldKey": "description" }
+    },
+    {
+      "header": "等级",
+      "width": 8,
+      "align": "center",
+      "source": { "kind": "field", "fieldKey": "priority" }
+    },
+    {
+      "header": "计划完成日期",
+      "width": 14,
+      "align": "center",
+      "source": { "kind": "date", "primaryField": "dueDate", "format": "YYYY/MM/DD" }
+    },
+    {
+      "header": "责任整改单位",
+      "width": 15,
+      "align": "center",
+      "source": { "kind": "customField", "matchNames": ["Contractor", "责任整改单位", "整改单位", "责任单位"], "fallbackKey": "cf_10" }
+    },
+    {
+      "header": "整改完成图片",
+      "width": 28,
+      "align": "center",
+      "source": {
+        "kind": "image",
+        "matchSlotNames": ["Closed picture", "Closed", "As-left", "整改完成图片", "整改后照片", "After"],
+        "fallbackSlotIndex": 1,
+        "emptyFallback": "latestJournalNote"
+      }
+    },
+    {
+      "header": "整改时间",
+      "width": 13,
+      "align": "center",
+      "source": { "kind": "closureDate", "format": "YYYY/MM/DD" }
+    },
+    {
+      "header": "结案标注（已完成/未完成）",
+      "width": 16,
+      "align": "center",
+      "source": { "kind": "closureStatus", "closedText": "已完成", "openText": "未完成" }
+    },
+    {
+      "header": "施工单位",
+      "width": 12,
+      "align": "center",
+      "source": { "kind": "blank" }
+    },
+    {
+      "header": "总承包商",
+      "width": 12,
+      "align": "center",
+      "source": { "kind": "blank" }
+    },
+    {
+      "header": "业主单位",
+      "width": 12,
+      "align": "center",
+      "source": { "kind": "blank" }
+    }
+  ]
+}

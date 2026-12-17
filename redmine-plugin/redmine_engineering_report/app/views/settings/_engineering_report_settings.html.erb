@@ -1,0 +1,20 @@
+<p>
+  <label for="settings_engine_url">报告引擎地址 (Sidecar URL)</label>
+  <%= text_field_tag 'settings[engine_url]', @settings['engine_url'], size: 55, placeholder: 'http://127.0.0.1:3100' %>
+  <em class="info">运行 Report Engine 容器或本机服务的内部访问地址（如 http://report-engine:3100 或 http://127.0.0.1:3100）。</em>
+</p>
+
+<p>
+  <label for="settings_public_redmine_url">Redmine 回连地址（可选）</label>
+  <%= text_field_tag 'settings[public_redmine_url]', @settings['public_redmine_url'], size: 55, placeholder: 'https://redmine.example.com/project' %>
+  <em class="info">留空则使用用户当前访问 Redmine 的域名；若报告引擎运行在 Docker 容器内，建议填写引擎可访问到的 Redmine 基准地址（如含子路径 /project）。</em>
+</p>
+
+<p>
+  <label for="settings_default_excel_template">默认 Excel 模板</label>
+  <%= select_tag 'settings[default_excel_template]', options_for_select([
+    ['“三查四定”问题汇总表 (17列)', 'sancha-siding'],
+    ['默认双 Sheet 台账', 'default']
+  ], @settings['default_excel_template']) %>
+</p>
+

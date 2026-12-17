@@ -1,0 +1,37 @@
+{
+  "fontFamily": "Microsoft YaHei",
+  "colors": {
+    "primary": "1B365D",
+    "primaryText": "FFFFFF",
+    "accent": "2B6CB0",
+    "subHeaderBg": "EBF3FA",
+    "zebraBg": "F8FAFC",
+    "border": "CBD5E1",
+    "textDark": "1E293B",
+    "textMuted": "64748B",
+    "status": {
+      "New": { "bg": "DBEAFE", "fg": "1E40AF" },
+      "In Progress": { "bg": "FEF3C7", "fg": "92400E" },
+      "Completed": { "bg": "E0E7FF", "fg": "3730A3" },
+      "Closed": { "bg": "DCFCE7", "fg": "166534" },
+      "Rejected": { "bg": "F1F5F9", "fg": "475569" }
+    },
+    "priority": {
+      "A": { "bg": "FEE2E2", "fg": "991B1B" },
+      "B": { "bg": "FFEDD5", "fg": "9A3412" },
+      "C": { "bg": "FEF9C3", "fg": "854D0E" },
+      "D": { "bg": "E0F2FE", "fg": "075985" },
+      "Finding": { "bg": "F3E8FF", "fg": "6B21A8" }
+    }
+  },
+  "imageCell": {
+    "colWidth": 28,
+    "maxWidthPx": 185,
+    "maxHeightPx": 135
+  },
+  "imageColumns": [
+    { "key": "asFound", "labelZh": "整改前照片", "labelEn": "As-Found Picture" },
+    { "key": "closed", "labelZh": "整改后照片", "labelEn": "Closed Picture" },
+    { "key": "other", "labelZh": "其他附件图", "labelEn": "Other Attachments" }
+  ]
+}

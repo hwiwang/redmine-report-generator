@@ -1,0 +1,81 @@
+{
+  "profiles": [
+    {
+      "id": "punch-list",
+      "name": "Punch List 工程尾项报告",
+      "description": "面向工程尾项（Punch List），默认按 Sub Sys No. 分组并展示工程专业、装置、承包商与整改前后图片",
+      "defaultProject": "",
+      "titleZh": "工程尾项检查报告",
+      "titleEn": "Punch List Inspection Report",
+      "subtitle": "尾项台账及整改闭环图文报告 / Punch Register & Rectification Photo Report",
+      "defaultGroupBy": "cf_4",
+      "columns": [
+        { "key": "id", "labelZh": "编号", "labelEn": "ID", "width": 10 },
+        { "key": "tracker", "labelZh": "类型", "labelEn": "Tracker", "width": 16 },
+        { "key": "status", "labelZh": "状态", "labelEn": "Status", "width": 14 },
+        { "key": "priority", "labelZh": "等级", "labelEn": "Priority", "width": 10 },
+        { "key": "cf_4", "labelZh": "子系统号", "labelEn": "Sub Sys No.", "width": 14 },
+        { "key": "cf_6", "labelZh": "装置区域", "labelEn": "Unit", "width": 20 },
+        { "key": "cf_9", "labelZh": "专业", "labelEn": "Discipline", "width": 14 },
+        { "key": "cf_10", "labelZh": "承包商", "labelEn": "Contractor", "width": 14 },
+        { "key": "cf_5", "labelZh": "试压/尾项包", "labelEn": "Package No.", "width": 15 },
+        { "key": "subject", "labelZh": "问题描述", "labelEn": "Subject", "width": 36 },
+        { "key": "description", "labelZh": "详细说明", "labelEn": "Description", "width": 34 },
+        { "key": "assignedTo", "labelZh": "责任人", "labelEn": "Assignee", "width": 14 },
+        { "key": "startDate", "labelZh": "发现日期", "labelEn": "Start Date", "width": 13 },
+        { "key": "dueDate", "labelZh": "整改期限", "labelEn": "Due Date", "width": 13 }
+      ]
+    },
+    {
+      "id": "hse-finding",
+      "name": "HSE Finding 安全隐患整改报告",
+      "description": "面向 HSE 安全隐患项目，默认按装置区域 (Unit) 分组展示隐患与整改闭合照片",
+      "defaultProject": "",
+      "titleZh": "HSE 隐患排查与整改报告",
+      "titleEn": "HSE Finding & Closure Report",
+      "subtitle": "现场安全隐患台账及整改前后对比 / Field Safety Findings & Rectification Comparison",
+      "defaultGroupBy": "cf_6",
+      "columns": [
+        { "key": "id", "labelZh": "编号", "labelEn": "ID", "width": 10 },
+        { "key": "tracker", "labelZh": "类型", "labelEn": "Tracker", "width": 14 },
+        { "key": "status", "labelZh": "状态", "labelEn": "Status", "width": 14 },
+        { "key": "priority", "labelZh": "等级", "labelEn": "Priority", "width": 10 },
+        { "key": "cf_6", "labelZh": "装置区域", "labelEn": "Unit", "width": 22 },
+        { "key": "cf_10", "labelZh": "承包商", "labelEn": "Contractor", "width": 15 },
+        { "key": "subject", "labelZh": "隐患标题", "labelEn": "Subject", "width": 38 },
+        { "key": "description", "labelZh": "详细描述", "labelEn": "Description", "width": 34 },
+        { "key": "author", "labelZh": "检查人", "labelEn": "Author", "width": 13 },
+        { "key": "assignedTo", "labelZh": "整改负责人", "labelEn": "Assignee", "width": 14 },
+        { "key": "startDate", "labelZh": "发现日期", "labelEn": "Start Date", "width": 13 },
+        { "key": "dueDate", "labelZh": "要求完成", "labelEn": "Due Date", "width": 13 }
+      ]
+    },
+    {
+      "id": "general",
+      "name": "通用全字段工程报告 / General Report",
+      "description": "跨项目通用方案，自动展平所有非附件自定义字段并附带完整图片分类",
+      "defaultProject": "",
+      "titleZh": "工程项目问题汇总报告",
+      "titleEn": "Engineering Project Issue Summary Report",
+      "subtitle": "综合问题台账、自定义属性及附件图文报告 / Consolidated Issue Register & Photo Report",
+      "defaultGroupBy": "project",
+      "columns": [
+        { "key": "id", "labelZh": "编号", "labelEn": "ID", "width": 10 },
+        { "key": "project", "labelZh": "项目", "labelEn": "Project", "width": 16 },
+        { "key": "tracker", "labelZh": "类型", "labelEn": "Tracker", "width": 15 },
+        { "key": "status", "labelZh": "状态", "labelEn": "Status", "width": 14 },
+        { "key": "priority", "labelZh": "优先级", "labelEn": "Priority", "width": 11 },
+        { "key": "cf_6", "labelZh": "装置区域", "labelEn": "Unit", "width": 20 },
+        { "key": "cf_4", "labelZh": "子系统号", "labelEn": "Sub Sys No.", "width": 14 },
+        { "key": "cf_9", "labelZh": "专业", "labelEn": "Discipline", "width": 13 },
+        { "key": "cf_10", "labelZh": "承包商", "labelEn": "Contractor", "width": 14 },
+        { "key": "cf_5", "labelZh": "包号", "labelEn": "Package No.", "width": 14 },
+        { "key": "subject", "labelZh": "主题", "labelEn": "Subject", "width": 36 },
+        { "key": "description", "labelZh": "描述", "labelEn": "Description", "width": 32 },
+        { "key": "assignedTo", "labelZh": "指派给", "labelEn": "Assignee", "width": 14 },
+        { "key": "startDate", "labelZh": "开始日期", "labelEn": "Start Date", "width": 13 },
+        { "key": "dueDate", "labelZh": "到期日期", "labelEn": "Due Date", "width": 13 }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>{{titleZh}} / {{titleEn}}</title>
+  <style>{{{inlineCss}}}</style>
+</head>
+<body>
+  {{#if previewBanner}}
+  <div class="preview-notice-banner">{{previewBanner}}</div>
+  {{/if}}
+  <!-- Cover Page -->
+  <section class="cover-page">
+    <div class="cover-top-bar">
+      <div class="brand-badge">{{companyName}}</div>
+      <div class="project-tag">{{projectTitle}}</div>
+    </div>
+
+    <div class="cover-hero">
+      <div class="cover-kicker">ENGINEERING INSPECTION &amp; CLOSURE REPORT</div>
+      <h1 class="cover-title-zh">{{titleZh}}</h1>
+      <h2 class="cover-title-en">{{titleEn}}</h2>
+      {{#if subtitle}}<p class="cover-subtitle">{{subtitle}}</p>{{/if}}
+    </div>
+
+    <div class="cover-kpi-grid">
+      <div class="kpi-box">
+        <div class="kpi-label">总项数 / Total</div>
+        <div class="kpi-value">{{stats.total}}</div>
+      </div>
+      <div class="kpi-box kpi-open">
+        <div class="kpi-label">未关闭 / Open</div>
+        <div class="kpi-value">{{stats.openCount}}</div>
+      </div>
+      <div class="kpi-box kpi-completed">
+        <div class="kpi-label">待验证 / Completed</div>
+        <div class="kpi-value">{{stats.completedCount}}</div>
+      </div>
+      <div class="kpi-box kpi-closed">
+        <div class="kpi-label">已关闭 / Closed</div>
+        <div class="kpi-value">{{stats.closedCount}}</div>
+      </div>
+      <div class="kpi-box kpi-rate">
+        <div class="kpi-label">关闭率 / Closure</div>
+        <div class="kpi-value">{{stats.closureRate}}</div>
+      </div>
+    </div>
+
+    <table class="cover-meta-table">
+      <tbody>
+        <tr><th>项目名称 / Project</th><td>{{projectTitle}}</td><th>生成日期 / Date</th><td>{{generatedAt}}</td></tr>
+        <tr><th>数据来源 / Source</th><td>{{redmineUrl}}</td><th>编制人 / Prepared By</th><td>{{preparedBy}}</td></tr>
+        <tr><th>分组维度 / Grouped By</th><td>{{groupByLabel}}</td><th>筛选条件 / Filter</th><td>{{filterSummary}}</td></tr>
+      </tbody>
+    </table>
+
+    <table class="sign-table">
+      <thead>
+        <tr>
+          <th>{{coverSig1}}</th>
+          <th>{{coverSig2}}</th>
+          <th>{{coverSig3}}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="sign-cell">{{#if coverSignAutoFillFirst}}姓名/Name: {{preparedBy}}<br/>日期/Date: {{generatedDate}}{{else}}姓名/Name: ______________<br/>日期/Date: ______________{{/if}}</td>
+          <td class="sign-cell">姓名/Name: ______________<br/>日期/Date: ______________</td>
+          <td class="sign-cell">姓名/Name: ______________<br/>日期/Date: ______________</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- Summary Page -->
+  <section class="summary-page page-break">
+    <h2 class="section-heading">1. 统计汇总 / Executive Summary</h2>
+
+    <div class="summary-two-col">
+      <div>
+        <h3 class="sub-heading">按状态统计 / By Status</h3>
+        <table class="data-table">
+          <thead>
+            <tr><th>状态 / Status</th><th class="num">总数</th><th class="num">未关闭</th><th class="num">已关闭</th><th class="num">占比/关闭率</th></tr>
+          </thead>
+          <tbody>
+            {{#each stats.byStatus}}
+            <tr><td>{{name}}</td><td class="num">{{total}}</td><td class="num">{{open}}</td><td class="num">{{closed}}</td><td class="num">{{closureRate}}</td></tr>
+            {{/each}}
+          </tbody>
+        </table>
+      </div>
+      <div>
+        <h3 class="sub-heading">按等级统计 / By Priority</h3>
+        <table class="data-table">
+          <thead>
+            <tr><th>等级 / Priority</th><th class="num">总数</th><th class="num">未关闭</th><th class="num">已关闭</th><th class="num">关闭率</th></tr>
+          </thead>
+          <tbody>
+            {{#each stats.byPriority}}
+            <tr><td>{{name}}</td><td class="num">{{total}}</td><td class="num">{{open}}</td><td class="num">{{closed}}</td><td class="num">{{closureRate}}</td></tr>
+            {{/each}}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <h3 class="sub-heading">按分组统计 / Breakdown ({{groupByLabel}})</h3>
+    <table class="data-table">
+      <thead>
+        <tr><th>分组名称 / Group</th><th class="num">总数 / Total</th><th class="num">未关闭 / Open</th><th class="num">待验证 / Completed</th><th class="num">已关闭 / Closed</th><th class="num">关闭率 / Rate</th></tr>
+      </thead>
+      <tbody>
+        {{#each stats.byGroup}}
+        <tr>
+          <td>{{name}}</td>
+          <td class="num">{{total}}</td>
+          <td class="num">{{open}}</td>
+          <td class="num">{{completed}}</td>
+          <td class="num">{{closed}}</td>
+          <td class="num">{{closureRate}}</td>
+        </tr>
+        {{/each}}
+      </tbody>
+    </table>
+
+    {{#each stats.customBreakdowns}}
+    <h3 class="sub-heading">{{title}}</h3>
+    <table class="data-table">
+      <thead>
+        <tr><th>{{label}}</th><th class="num">总数 / Total</th><th class="num">未关闭 / Open</th><th class="num">待验证 / Completed</th><th class="num">已关闭 / Closed</th><th class="num">关闭率 / Rate</th></tr>
+      </thead>
+      <tbody>
+        {{#each buckets}}
+        <tr>
+          <td>{{name}}</td>
+          <td class="num">{{total}}</td>
+          <td class="num">{{open}}</td>
+          <td class="num">{{completed}}</td>
+          <td class="num">{{closed}}</td>
+          <td class="num">{{closureRate}}</td>
+        </tr>
+        {{/each}}
+      </tbody>
+    </table>
+    {{/each}}
+  </section>
+
+  <!-- Detailed Issue Cards -->
+  <section class="details-page page-break">
+    <h2 class="section-heading">2. 问题明细与图文记录 / Issue Details &amp; Photos</h2>
+
+    {{#each groups}}
+    <div class="group-header">
+      <div class="group-title">{{name}}</div>
+      <div class="group-meta">共 {{total}} 项 · 未关闭 {{openCount}} · 已关闭 {{closedCount}} · 关闭率 {{closureRate}}</div>
+    </div>
+
+    {{#each items}}
+    <article class="issue-card">
+      <div class="issue-card-header">
+        <div class="issue-id-subject">
+          <span class="issue-id">#{{id}}</span>
+          <span class="issue-subject">{{subject}}</span>
+        </div>
+        <div class="issue-badges">
+          <span class="badge badge-tracker">{{tracker}}</span>
+          <span class="badge badge-priority priority-{{priorityClass}}">{{priority}}</span>
+          <span class="badge badge-status status-{{statusClass}}">{{status}}</span>
+        </div>
+      </div>
+
+      <table class="issue-meta-grid">
+        <tbody>
+          <tr>
+            <th>项目 / Project</th><td>{{project}}</td>
+            <th>责任人 / Assignee</th><td>{{orDash assignedTo}}</td>
+            <th>提出人 / Author</th><td>{{orDash author}}</td>
+          </tr>
+          <tr>
+            <th>发现日期 / Start</th><td>{{orDash startDate}}</td>
+            <th>整改期限 / Due</th><td>{{orDash dueDate}}</td>
+            <th>关闭时间 / Closed</th><td>{{orDash closedOn}}</td>
+          </tr>
+          {{#if customFieldsPairs.length}}
+          {{#each customFieldsPairs}}
+          <tr>
+            <th>{{left.name}}</th><td>{{orDash left.value}}</td>
+            {{#if right}}
+            <th>{{right.name}}</th><td>{{orDash right.value}}</td>
+            {{else}}
+            <th></th><td></td>
+            {{/if}}
+            <th></th><td></td>
+          </tr>
+          {{/each}}
+          {{/if}}
+        </tbody>
+      </table>
+
+      {{#if description}}
+      <div class="issue-desc">
+        <span class="desc-label">详细说明 / Description:</span>
+        <div class="desc-text">{{description}}</div>
+      </div>
+      {{/if}}
+
+      {{#if hasAnyMediaSlots}}
+      {{#each slotPairs}}
+      <div class="photo-compare-grid {{#unless right}}single-slot{{/unless}}">
+        <div class="photo-slot">
+          <div class="photo-slot-title">{{left.label}}</div>
+          {{#if left.primary}}
+          <div class="photo-frame">
+            <img src="{{left.primary.medium.dataUri}}" alt="{{left.primary.filename}}" decoding="async" />
+          </div>
+          <div class="photo-caption">{{left.primary.filename}}</div>
+          {{else}}
+          <div class="photo-empty">暂无照片 / No Photo</div>
+          {{/if}}
+        </div>
+
+        {{#if right}}
+        <div class="photo-slot">
+          <div class="photo-slot-title">{{right.label}}</div>
+          {{#if right.primary}}
+          <div class="photo-frame">
+            <img src="{{right.primary.medium.dataUri}}" alt="{{right.primary.filename}}" decoding="async" />
+          </div>
+          <div class="photo-caption">{{right.primary.filename}}</div>
+          {{else}}
+          <div class="photo-empty">暂无照片 / No Photo</div>
+          {{/if}}
+        </div>
+        {{/if}}
+      </div>
+      {{/each}}
+      {{/if}}
+
+      {{#if hasOtherImages}}
+      <div class="other-photos-block">
+        <div class="other-photos-title">其他附件图片 / Other Attachment Photos ({{otherAttachmentImages.length}})</div>
+        <div class="other-photos-grid">
+          {{#each otherAttachmentImages}}
+          <div class="other-photo-item">
+            <div class="photo-frame-sm"><img src="{{medium.dataUri}}" alt="{{filename}}" decoding="async" /></div>
+            <div class="photo-caption">{{fieldLabel}} · {{filename}}</div>
+          </div>
+          {{/each}}
+        </div>
+      </div>
+      {{/if}}
+
+      {{#if hasNonImageAttachments}}
+      <div class="non-image-block">
+        <strong>其他非图片附件 / Non-Image Files:</strong>
+        {{#each nonImageAttachments}}
+        <span class="file-chip">{{filename}} ({{filesizeLabel}})</span>
+        {{/each}}
+      </div>
+      {{/if}}
+
+      {{#if ../includeJournals}}
+      {{#if hasJournals}}
+      <div class="journals-block">
+        <div class="journals-title">处理记录 / History &amp; Journals</div>
+        <table class="journals-table">
+          <thead>
+            <tr><th style="width:130px">时间 / Time</th><th style="width:90px">人员 / User</th><th>变更与备注 / Details &amp; Notes</th></tr>
+          </thead>
+          <tbody>
+            {{#each journals}}
+            <tr>
+              <td>{{createdOn}}</td>
+              <td>{{user}}</td>
+              <td>
+                {{#if changesSummary}}<div class="journal-changes">{{changesSummary}}</div>{{/if}}
+                {{#if notes}}<div class="journal-notes">{{notes}}</div>{{/if}}
+              </td>
+            </tr>
+            {{/each}}
+          </tbody>
+        </table>
+      </div>
+      {{/if}}
+      {{/if}}
+    </article>
+    {{/each}}
+    {{/each}}
+  </section>
+</body>
+</html>

@@ -1,0 +1,12 @@
+.git
+node_modules
+.cache
+data
+dist
+build
+output
+.env
+.env.*
+*.log
+tests
+redmine-plugin
