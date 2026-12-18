@@ -11,10 +11,12 @@
 
 ### 1. 启动报告引擎 Sidecar（与 Redmine 同机或 Docker 同网段）
 
-在项目根目录执行：
+在项目 `deploy/` 目录执行：
 
 ```bash
-docker compose up -d --build
+cd deploy
+cp .env.example .env
+docker compose pull && docker compose up -d
 ```
 
 默认监听 `3100` 端口（健康检查 `GET http://127.0.0.1:3100/api/health`）。

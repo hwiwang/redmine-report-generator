@@ -44,8 +44,7 @@ redmine-report-generator/
 ├── docs/                # 二期 Redmine 插件演进指南
 ├── redmine-plugin/      # Redmine 服务端插件源码 (Ruby on Rails)
 ├── .github/workflows/   # GHCR 多架构 Docker 镜像自动发布工作流
-├── Dockerfile           # 容器化报告引擎构建文件 (内含 Chromium 与中文字体)
-└── docker-compose.yml   # 容器部署配置
+└── deploy/              # VPS / Docker 独立部署目录（Dockerfile、docker-compose.yml、entrypoint 等）
 ```
 
 ---
@@ -91,23 +90,25 @@ npm test        # Vitest 单元测试与权限安全测试
 
 本项目已内置 **GitHub Actions 自动构建并推送 GHCR 多架构镜像**（`ghcr.io/hwiwang/redmine-report-generator:latest`），VPS 可直接拉取镜像部署：
 
-### 1. VPS 拉取并启动容器
-在 VPS 上准备目录并创建 `docker-compose.yml`（或直接同步仓库中的 [docker-compose.yml](docker-compose.yml)）和 `.env`（参考 [.env.example](.env.example)）：
+### 1. VPS 仅拉取 `deploy/` 目录并启动容器
+VPS 无需克隆源码，直接用 Git sparse-checkout 仅拉取 [deploy/](deploy/) 目录即可：
 
-```env
-ALLOWED_REDMINE_HOSTS=redmine.example.com,redmine-alt.example.com
-BLOCK_PRIVATE_NETWORKS=true
-ALLOWED_MANAGER_ROLES=Manager
-CORS_ALLOWED_ORIGINS=
-SESSION_TTL_HOURS=8
-FORCE_SECURE_COOKIE=true
-```
-
-启动或更新服务：
 ```bash
+git clone --filter=blob:none --no-checkout https://github.com/hwiwang/redmine-report-generator.git
+cd redmine-report-generator
+git sparse-checkout set deploy
+git checkout
+cd deploy
+
+cp .env.example .env
+# 编辑 .env，填入 ALLOWED_REDMINE_HOSTS 等安全参数
 docker compose pull
 docker compose up -d
 ```
+
+容器启动时会自动通过 `docker-entrypoint.sh`（`cp -rn`）将镜像内最新默认模板补齐到宿主机 `./templates`，同时保留您本地修改过的已有模板不被覆盖。
+
+完整 VPS 部署与模板说明请参阅 [deploy/README.md](deploy/README.md)。
 
 ### 2. 反向代理配置（HTTPS + SSE 进度流）
 将域名（如 `redmine-report.example.com`）反代至本机 `127.0.0.1:3100`。**注意**：`/api/reports/jobs/` 使用 SSE 实时推送导出进度，Nginx 必须关闭缓冲（`proxy_buffering off;`）：

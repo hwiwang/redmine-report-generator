@@ -1,7 +1,6 @@
 services:
   report-engine:
     image: ${REPORT_ENGINE_IMAGE:-ghcr.io/hwiwang/redmine-report-generator:latest}
-    build: .
     container_name: redmine-report-engine
     restart: unless-stopped
     ports:
