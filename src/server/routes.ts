@@ -718,6 +718,7 @@ export function createApiRouter(config: ServerConfig): Router {
         preparedBy: parsed.options.preparedBy || ctx.authContext.user.name || ctx.authContext.user.login,
       };
 
+      let pendingDoneEvent: ProgressEvent | null = null;
       void runReportPipeline(
         {
           redmineUrl: ctx.redmineUrl,
@@ -728,13 +729,26 @@ export function createApiRouter(config: ServerConfig): Router {
         },
         parsed.filter as ReportFilter,
         options,
-        emit
+        (ev) => {
+          if (ev.stage === 'done') {
+            pendingDoneEvent = ev;
+            return;
+          }
+          emit(ev);
+        }
       )
         .then((result) => {
           job.status = 'done';
           job.files = result.files;
           job.zipFile = result.zipFile;
           job.totalIssues = result.totalIssues;
+          emit(
+            pendingDoneEvent ?? {
+              stage: 'done',
+              percent: 100,
+              message: `报告生成完成！共 ${result.totalIssues} 条记录，输出 ${result.files.length} 个文件。`,
+            }
+          );
         })
         .catch((err) => {
           const message = err instanceof Error ? err.message : String(err);
@@ -761,6 +775,7 @@ export function createApiRouter(config: ServerConfig): Router {
       }
       authorizeJobAccess(req, job);
 
+      res.setHeader('Cache-Control', 'no-store');
       res.json({
         id: job.id,
         status: job.status,
@@ -797,10 +812,12 @@ export function createApiRouter(config: ServerConfig): Router {
       }
       authorizeJobAccess(req, job);
 
-      res.setHeader('Content-Type', 'text/event-stream');
-      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
       res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
       res.flushHeaders();
+      res.write(': connected\n\n');
 
       for (const ev of job.events) {
         res.write(`data: ${JSON.stringify(ev)}\n\n`);
@@ -811,18 +828,36 @@ export function createApiRouter(config: ServerConfig): Router {
         return;
       }
 
+      let cleaned = false;
+      const keepAliveTimer = setInterval(() => {
+        if (!res.writableEnded) {
+          res.write(': keepalive\n\n');
+        }
+      }, 10_000);
+      keepAliveTimer.unref?.();
+
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        clearInterval(keepAliveTimer);
+        job.listeners.delete(listener);
+      };
+
       const listener = (ev: ProgressEvent) => {
+        if (res.writableEnded) {
+          cleanup();
+          return;
+        }
         res.write(`data: ${JSON.stringify(ev)}\n\n`);
         if (ev.stage === 'done' || ev.stage === 'error') {
+          cleanup();
           res.end();
-          job.listeners.delete(listener);
         }
       };
 
       job.listeners.add(listener);
-      req.on('close', () => {
-        job.listeners.delete(listener);
-      });
+      req.on('close', cleanup);
+      res.on('close', cleanup);
     } catch (err) {
       next(err);
     }

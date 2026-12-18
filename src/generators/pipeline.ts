@@ -47,11 +47,15 @@ async function renderFormatsForDataset(
   dataset: ReportDataset,
   baseName: string,
   outDir: string,
-  options: ReportOptions
+  options: ReportOptions,
+  onFormatStart?: (fmt: 'xlsx' | 'docx' | 'pdf', index: number, total: number) => void
 ): Promise<GeneratedFileEntry[]> {
   const results: GeneratedFileEntry[] = [];
+  const total = options.formats.length;
 
-  for (const fmt of options.formats) {
+  for (let i = 0; i < total; i++) {
+    const fmt = options.formats[i];
+    onFormatStart?.(fmt, i, total);
     const filename = `${baseName}.${fmt}`;
     const filePath = path.join(outDir, filename);
     let buffer: Buffer;
@@ -164,24 +168,29 @@ export async function runReportPipeline(
     const chunks = splitDatasetByGroup(dataset, options.groupBy);
     for (let i = 0; i < chunks.length; i++) {
       const chunk = chunks[i];
-      const pct = 78 + Math.round(((i + 1) / chunks.length) * 16);
-      onProgress?.({
-        stage: 'rendering',
-        percent: pct,
-        message: `正在生成分组报告 (${i + 1}/${chunks.length}): ${chunk.key}`,
-      });
+      const basePct = 78 + Math.round((i / chunks.length) * 16);
+      const spanPct = 16 / chunks.length;
       const baseName = `${dateTag}_${chunk.safeName}_Report`;
-      const chunkFiles = await renderFormatsForDataset(chunk.dataset, baseName, deps.outputDir, options);
+      const chunkFiles = await renderFormatsForDataset(chunk.dataset, baseName, deps.outputDir, options, (fmt, idx, total) => {
+        const pct = Math.min(94, basePct + Math.round((idx / Math.max(1, total)) * spanPct));
+        onProgress?.({
+          stage: 'rendering',
+          percent: pct,
+          message: `正在生成分组报告 (${i + 1}/${chunks.length}): ${chunk.key} · ${fmt.toUpperCase()} (${idx + 1}/${total})`,
+        });
+      });
       allFiles.push(...chunkFiles);
     }
   } else {
-    onProgress?.({
-      stage: 'rendering',
-      percent: 82,
-      message: `正在渲染输出文件 (${options.formats.join(', ').toUpperCase()})...`,
-    });
     const baseName = `${dateTag}_Redmine_Report`;
-    const rendered = await renderFormatsForDataset(dataset, baseName, deps.outputDir, options);
+    const rendered = await renderFormatsForDataset(dataset, baseName, deps.outputDir, options, (fmt, idx, total) => {
+      const pct = Math.min(94, 82 + Math.round((idx / Math.max(1, total)) * 12));
+      onProgress?.({
+        stage: 'rendering',
+        percent: pct,
+        message: `正在渲染 ${fmt.toUpperCase()} (${idx + 1}/${total})...`,
+      });
+    });
     allFiles.push(...rendered);
   }
 

@@ -2006,6 +2006,104 @@ async function generateReport() {
   $('progressPct').textContent = '5%';
   $('progressText').textContent = '正在创建导出任务...';
 
+  let settled = false;
+  let evtSource = null;
+  let pollTimer = null;
+  let consecutivePollErrors = 0;
+
+  const renderProgress = (ev) => {
+    if (!ev) return;
+    if (typeof ev.percent === 'number') {
+      const pct = Math.max(0, Math.min(100, ev.percent));
+      $('progressFill').style.width = `${pct}%`;
+      $('progressPct').textContent = `${pct}%`;
+    }
+    if (ev.message) {
+      $('progressText').textContent = ev.message;
+    }
+  };
+
+  const renderDownloadLinks = (job) => {
+    const links = [];
+    if (job.zipFile) {
+      links.push(
+        `<a class="dl-pill" href="${job.zipFile.downloadUrl}">打包下载全部 (${escapeHtml(job.zipFile.filename)} · ${formatKb(job.zipFile.sizeBytes)})</a>`
+      );
+    }
+    for (const f of job.files || []) {
+      links.push(
+        `<a class="dl-pill" href="${f.downloadUrl}">下载 ${f.format.toUpperCase()} (${escapeHtml(f.filename)} · ${formatKb(f.sizeBytes)})</a>`
+      );
+    }
+    $('downloadLinks').innerHTML = links.join('');
+  };
+
+  const finishJob = (job) => {
+    if (settled) return;
+    settled = true;
+    if (evtSource) {
+      evtSource.close();
+      evtSource = null;
+    }
+    if (pollTimer) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+    setGenerateButtonsDisabled(false);
+
+    if (job.status === 'done') {
+      const lastDone = Array.isArray(job.events)
+        ? [...job.events].reverse().find((ev) => ev.stage === 'done')
+        : null;
+      renderProgress({
+        percent: 100,
+        message: lastDone?.message || `报告生成完成！共输出 ${(job.files || []).length} 个文件。`,
+      });
+      renderDownloadLinks(job);
+    } else if (job.status === 'error') {
+      $('progressText').textContent = `错误: ${job.error || '报告生成失败'}`;
+    }
+  };
+
+  const pollOnce = async (jobId) => {
+    if (settled) return;
+    pollTimer = null;
+    try {
+      const job = await apiJson(`/api/reports/jobs/${jobId}`);
+      consecutivePollErrors = 0;
+      if (Array.isArray(job.events) && job.events.length > 0) {
+        renderProgress(job.events[job.events.length - 1]);
+      }
+      if (job.status === 'done' || job.status === 'error') {
+        finishJob(job);
+        return;
+      }
+      if (!settled) {
+        pollTimer = setTimeout(() => void pollOnce(jobId), 1200);
+      }
+    } catch (err) {
+      consecutivePollErrors += 1;
+      if (consecutivePollErrors >= 10) {
+        settled = true;
+        setGenerateButtonsDisabled(false);
+        $('progressText').textContent = `连接已中断，无法获取任务状态: ${err.message}`;
+        return;
+      }
+      if (!settled) {
+        pollTimer = setTimeout(() => void pollOnce(jobId), 2000);
+      }
+    }
+  };
+
+  const fallbackToPolling = (jobId) => {
+    if (settled || pollTimer) return;
+    if (evtSource) {
+      evtSource.close();
+      evtSource = null;
+    }
+    void pollOnce(jobId);
+  };
+
   try {
     const payload = collectPayload();
     const { jobId } = await apiJson('/api/reports/generate', {
@@ -2013,34 +2111,35 @@ async function generateReport() {
       body: JSON.stringify(payload),
     });
 
-    const evtSource = new EventSource(`/api/reports/jobs/${jobId}/events`);
+    evtSource = new EventSource(`/api/reports/jobs/${jobId}/events`);
     evtSource.onmessage = async (event) => {
+      if (settled) return;
       const ev = JSON.parse(event.data);
-      $('progressFill').style.width = `${ev.percent}%`;
-      $('progressPct').textContent = `${ev.percent}%`;
-      $('progressText').textContent = ev.message;
+      renderProgress(ev);
 
       if (ev.stage === 'done' || ev.stage === 'error') {
-        evtSource.close();
-        setGenerateButtonsDisabled(false);
-        const job = await apiJson(`/api/reports/jobs/${jobId}`);
-        if (job.status === 'done') {
-          const links = [];
-          if (job.zipFile) {
-            links.push(`<a class="dl-pill" href="${job.zipFile.downloadUrl}">打包下载全部 (${escapeHtml(job.zipFile.filename)} · ${formatKb(job.zipFile.sizeBytes)})</a>`);
+        if (evtSource) {
+          evtSource.close();
+          evtSource = null;
+        }
+        try {
+          const job = await apiJson(`/api/reports/jobs/${jobId}`);
+          if (job.status === 'done' || job.status === 'error') {
+            finishJob(job);
+          } else {
+            fallbackToPolling(jobId);
           }
-          for (const f of job.files) {
-            links.push(`<a class="dl-pill" href="${f.downloadUrl}">下载 ${f.format.toUpperCase()} (${escapeHtml(f.filename)} · ${formatKb(f.sizeBytes)})</a>`);
-          }
-          $('downloadLinks').innerHTML = links.join('');
+        } catch {
+          fallbackToPolling(jobId);
         }
       }
     };
     evtSource.onerror = () => {
-      evtSource.close();
-      setGenerateButtonsDisabled(false);
+      if (settled) return;
+      fallbackToPolling(jobId);
     };
   } catch (err) {
+    settled = true;
     $('progressText').textContent = `错误: ${err.message}`;
     setGenerateButtonsDisabled(false);
   }

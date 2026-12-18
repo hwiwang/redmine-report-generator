@@ -110,17 +110,19 @@ export async function generatePdfReport(
   const browser = await puppeteer.launch({
     executablePath,
     headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+    protocolTimeout: 300_000,
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
 
   try {
     const page = await browser.newPage();
-    await page.setContent(html, { waitUntil: 'load', timeout: 60_000 });
+    await page.setContent(html, { waitUntil: 'load', timeout: 180_000 });
     const isLandscape = (dataset.templateLayout?.page.orientation ?? options?.orientation) === 'landscape';
     const pdfUint8 = await page.pdf({
       format: 'A4',
       landscape: isLandscape,
       printBackground: true,
+      timeout: 180_000,
       displayHeaderFooter: true,
       headerTemplate: `<div style="width:100%;font-size:8px;color:#64748b;padding:0 12mm;display:flex;justify-content:space-between;font-family:'Microsoft YaHei',sans-serif;">
         <span>${escapeHtml(dataset.companyName)} · ${escapeHtml(dataset.projectTitle)}</span>

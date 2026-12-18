@@ -524,11 +524,26 @@ describe('Dual Auth, Cross-Site Manager RBAC, SSRF Guard, Session Isolation & PW
     });
     expect(hijackJobRes.status).toBe(403);
 
-    // Session A can read its own job
+    // Session A can read its own SSE stream (with anti-buffering headers) and completed job payload
+    const sseRes = await fetch(`${appBaseUrl}/api/reports/jobs/${jobId}/events`, {
+      headers: { Cookie: cookieA },
+    });
+    expect(sseRes.status).toBe(200);
+    expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
+    expect(sseRes.headers.get('x-accel-buffering')).toBe('no');
+    expect(sseRes.headers.get('cache-control')).toContain('no-cache');
+    const sseBody = await sseRes.text();
+    expect(sseBody).toContain('XLSX');
+    expect(sseBody).toContain('"stage":"done"');
+
     const ownJobRes = await fetch(`${appBaseUrl}/api/reports/jobs/${jobId}`, {
       headers: { Cookie: cookieA },
     });
     expect(ownJobRes.status).toBe(200);
+    expect(ownJobRes.headers.get('cache-control')).toContain('no-store');
+    const ownJobData = await ownJobRes.json();
+    expect(ownJobData.status).toBe('done');
+    expect(ownJobData.files.length).toBeGreaterThanOrEqual(1);
 
     // 5. System admin gets all projects without explicit memberships
     const loginAdmin = await fetch(`${appBaseUrl}/api/auth/login`, {
