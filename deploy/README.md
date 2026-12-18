@@ -27,6 +27,8 @@ docker compose up -d
 
 健康检查接口：`GET http://127.0.0.1:3100/api/health`
 
+> 低内存 VPS 建议：导出 100+ 条含海量现场照片的 PDF 时需要同时启动 Chromium，若宿主机物理内存 ≤ 2 GB，建议提前开启至少 2 GB Linux Swap（虚拟内存），避免与 `cloudflared` 等反代进程争抢内存导致 502/530。
+
 ## 3. 日常升级镜像与部署文件
 
 ```bash

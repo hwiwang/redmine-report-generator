@@ -1,6 +1,9 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import Handlebars from 'handlebars';
 import puppeteer from 'puppeteer-core';
 import { readAssetText } from '../config/runtime-paths.js';
@@ -109,6 +112,8 @@ export async function generatePdfReport(
   const t0 = Date.now();
   const html = await renderReportHtml(dataset, hbsPath, cssPath);
   const htmlBytes = Buffer.byteLength(html, 'utf8');
+  const tmpHtmlPath = path.join(os.tmpdir(), `redmine-report-${crypto.randomUUID()}.html`);
+  await fs.writeFile(tmpHtmlPath, html, 'utf8');
   console.log(
     `[pdf] Rendering ${dataset.issues.length} issues (HTML ${(htmlBytes / (1024 * 1024)).toFixed(2)} MB) via ${executablePath}`
   );
@@ -123,12 +128,13 @@ export async function generatePdfReport(
       '--disable-gpu',
       '--disable-extensions',
       '--font-render-hinting=none',
+      '--allow-file-access-from-files',
     ],
   });
 
   try {
     const page = await browser.newPage();
-    await page.setContent(html, { waitUntil: 'load', timeout: 180_000 });
+    await page.goto(pathToFileURL(tmpHtmlPath).href, { waitUntil: 'load', timeout: 180_000 });
     const isLandscape = (dataset.templateLayout?.page.orientation ?? options?.orientation) === 'landscape';
     const pdfUint8 = await page.pdf({
       format: 'A4',
@@ -158,6 +164,7 @@ export async function generatePdfReport(
     throw err;
   } finally {
     await browser.close();
+    await fs.rm(tmpHtmlPath, { force: true }).catch(() => {});
   }
 }
 

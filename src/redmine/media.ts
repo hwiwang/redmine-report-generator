@@ -1,7 +1,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import sharp from 'sharp';
+
+sharp.cache(false);
+sharp.concurrency(2);
 import { RedmineClient } from './client.js';
 import {
   NonImageAttachment,
@@ -362,8 +366,7 @@ export class MediaService {
     const metaPath = path.join(attDir, 'meta.json');
     const thumbPath = path.join(attDir, 'thumb.jpg');
     const thumbMetaPath = path.join(attDir, 'thumb.meta.json');
-    const mediumPath = path.join(attDir, 'medium.jpg');
-    const mediumMetaPath = path.join(attDir, 'medium.meta.json');
+    const legacyMediumPath = path.join(attDir, 'medium.jpg');
 
     const cachedMeta = await readJsonIfExists<RedmineAttachment>(metaPath);
     const meta = cachedMeta ?? knownMeta ?? (await this.client.getAttachmentMeta(attachmentId));
@@ -380,11 +383,15 @@ export class MediaService {
       return { meta, thumb: emptyVariant, medium: emptyVariant };
     }
 
+    const mediumV2Path = path.join(attDir, 'medium_800.jpg');
+    const mediumV2MetaPath = path.join(attDir, 'medium_800.meta.json');
+    const mediumFileUri = pathToFileURL(mediumV2Path).href;
+
     const [thumbBuf, thumbMeta, mediumBuf, mediumMeta] = await Promise.all([
       readFileIfExists(thumbPath),
       readJsonIfExists<CachedVariantMeta>(thumbMetaPath),
-      readFileIfExists(mediumPath),
-      readJsonIfExists<CachedVariantMeta>(mediumMetaPath),
+      readFileIfExists(mediumV2Path),
+      readJsonIfExists<CachedVariantMeta>(mediumV2MetaPath),
     ]);
 
     if (thumbBuf && thumbMeta && mediumBuf && mediumMeta) {
@@ -394,24 +401,27 @@ export class MediaService {
           buffer: thumbBuf,
           width: thumbMeta.width,
           height: thumbMeta.height,
-          dataUri: `data:image/jpeg;base64,${thumbBuf.toString('base64')}`,
+          dataUri: '',
         },
         medium: {
           buffer: mediumBuf,
           width: mediumMeta.width,
           height: mediumMeta.height,
-          dataUri: `data:image/jpeg;base64,${mediumBuf.toString('base64')}`,
+          dataUri: mediumFileUri,
         },
       };
     }
 
     const rawPath = path.join(attDir, 'raw.bin');
-    let rawBuf = await readFileIfExists(rawPath);
-    if (!rawBuf) {
+    let sourceBuf = await readFileIfExists(rawPath);
+    if (!sourceBuf) {
+      sourceBuf = await readFileIfExists(legacyMediumPath);
+    }
+    if (!sourceBuf) {
       const downloadUrl = meta.content_url || `/attachments/download/${attachmentId}/${encodeURIComponent(meta.filename)}`;
-      rawBuf = await this.client.downloadBinary(downloadUrl);
+      sourceBuf = await this.client.downloadBinary(downloadUrl);
       await fs.mkdir(attDir, { recursive: true });
-      await fs.writeFile(rawPath, rawBuf);
+      await fs.writeFile(rawPath, sourceBuf);
     } else {
       await fs.mkdir(attDir, { recursive: true });
     }
@@ -419,18 +429,25 @@ export class MediaService {
     await fs.writeFile(metaPath, JSON.stringify(meta, null, 2), 'utf8');
 
     const [thumb, medium] = await Promise.all([
-      resizeToJpeg(rawBuf, 360, 270, 80),
-      resizeToJpeg(rawBuf, 1200, 900, 82),
+      resizeToJpeg(sourceBuf, 360, 270, 75, false),
+      resizeToJpeg(sourceBuf, 800, 600, 75, false),
     ]);
 
     await Promise.all([
       fs.writeFile(thumbPath, thumb.buffer),
       fs.writeFile(thumbMetaPath, JSON.stringify({ width: thumb.width, height: thumb.height })),
-      fs.writeFile(mediumPath, medium.buffer),
-      fs.writeFile(mediumMetaPath, JSON.stringify({ width: medium.width, height: medium.height })),
+      fs.writeFile(mediumV2Path, medium.buffer),
+      fs.writeFile(mediumV2MetaPath, JSON.stringify({ width: medium.width, height: medium.height })),
     ]);
 
-    return { meta, thumb, medium };
+    return {
+      meta,
+      thumb,
+      medium: {
+        ...medium,
+        dataUri: mediumFileUri,
+      },
+    };
   }
 }
 
@@ -438,7 +455,8 @@ export async function resizeToJpeg(
   inputBuffer: Buffer,
   maxWidth: number,
   maxHeight: number,
-  quality: number
+  quality: number,
+  includeDataUri = true
 ): Promise<ProcessedImageVariant> {
   const { data, info } = await sharp(inputBuffer)
     .rotate()
@@ -456,7 +474,7 @@ export async function resizeToJpeg(
     buffer: data,
     width: info.width,
     height: info.height,
-    dataUri: `data:image/jpeg;base64,${data.toString('base64')}`,
+    dataUri: includeDataUri ? `data:image/jpeg;base64,${data.toString('base64')}` : '',
   };
 }
 

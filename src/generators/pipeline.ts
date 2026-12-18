@@ -50,6 +50,35 @@ export interface PipelineDeps {
   outputDir: string;
 }
 
+function releaseDatasetImageBuffers(dataset: ReportDataset, variant: 'thumb' | 'medium'): void {
+  const empty = Buffer.alloc(0);
+  const clearImg = (img: { thumb: { buffer: Buffer }; medium: { buffer: Buffer } } | null | undefined) => {
+    if (img && img[variant].buffer.length > 0) {
+      img[variant].buffer = empty;
+    }
+  };
+
+  for (const issue of dataset.issues) {
+    for (const imgs of Object.values(issue.customImagesByKey)) {
+      for (const img of imgs) clearImg(img);
+    }
+    for (const slot of issue.mediaSlots) {
+      clearImg(slot.primary);
+      for (const img of slot.images) clearImg(img);
+    }
+    for (const pair of issue.slotPairs) {
+      clearImg(pair.left.primary);
+      for (const img of pair.left.images) clearImg(img);
+      if (pair.right) {
+        clearImg(pair.right.primary);
+        for (const img of pair.right.images) clearImg(img);
+      }
+    }
+    for (const img of issue.otherAttachmentImages) clearImg(img);
+    for (const img of issue.allAttachmentImages ?? []) clearImg(img);
+  }
+}
+
 async function renderFormatsForDataset(
   dataset: ReportDataset,
   baseName: string,
@@ -79,7 +108,10 @@ async function renderFormatsForDataset(
       }
 
       await fs.writeFile(filePath, buffer);
-      console.log(`[pipeline] Generated ${filename} (${(buffer.length / 1024).toFixed(1)} KB) in ${Date.now() - fmtStart}ms`);
+      const rssMb = Math.round(process.memoryUsage().rss / (1024 * 1024));
+      console.log(
+        `[pipeline] Generated ${filename} (${(buffer.length / 1024).toFixed(1)} KB) in ${Date.now() - fmtStart}ms (rss=${rssMb} MB)`
+      );
       results.push({
         filename,
         filePath,
@@ -88,12 +120,24 @@ async function renderFormatsForDataset(
       });
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : String(err);
-      console.error(`[pipeline] Failed to render ${filename} after ${Date.now() - fmtStart}ms:`, err);
+      const rssMb = Math.round(process.memoryUsage().rss / (1024 * 1024));
+      console.error(
+        `[pipeline] Failed to render ${filename} after ${Date.now() - fmtStart}ms (rss=${rssMb} MB):`,
+        err
+      );
       failures.push({
         format: fmt,
         filename,
         error: errorMsg,
       });
+    } finally {
+      const remaining = options.formats.slice(i + 1);
+      if (fmt === 'xlsx' && !remaining.includes('xlsx')) {
+        releaseDatasetImageBuffers(dataset, 'thumb');
+      }
+      if (fmt === 'docx' && !remaining.includes('docx')) {
+        releaseDatasetImageBuffers(dataset, 'medium');
+      }
     }
   }
 

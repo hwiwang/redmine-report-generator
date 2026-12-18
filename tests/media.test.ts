@@ -115,6 +115,10 @@ describe('MediaService', () => {
     expect(result.customImagesByKey['cf_7']).toBeUndefined();
     expect(result.customImagesByKey['cf_10']).toHaveLength(1);
     expect(result.customImagesByKey['cf_10'][0].attachmentId).toBe(12342);
+    expect(result.customImagesByKey['cf_10'][0].thumb.dataUri).toBe('');
+    expect(result.customImagesByKey['cf_10'][0].medium.dataUri.startsWith('file://')).toBe(true);
+    expect(result.customImagesByKey['cf_10'][0].medium.width).toBeLessThanOrEqual(800);
+    expect(result.customImagesByKey['cf_10'][0].medium.height).toBeLessThanOrEqual(600);
     expect(result.customImagesByKey['cf_9']).toHaveLength(1);
     expect(result.customImagesByKey['cf_9'][0].attachmentId).toBe(12343);
 
@@ -129,6 +133,7 @@ describe('MediaService', () => {
     const cachedResult = await service.processSingleIssue(issue, defs);
     expect(dlSpy).not.toHaveBeenCalled();
     expect(cachedResult.customImagesByKey['cf_10']).toHaveLength(1);
+    expect(cachedResult.customImagesByKey['cf_10'][0].medium.dataUri.startsWith('file://')).toBe(true);
   });
 
   it('builds lazy media URLs with connectionId query suffix without downloading binaries', () => {

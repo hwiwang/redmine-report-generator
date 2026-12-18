@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import sharp from 'sharp';
@@ -188,6 +189,12 @@ describe('Excel / Word / PDF generators (Universal Dynamic Slots)', () => {
     expect(cfPairRow2Cells).toEqual(['Discipline', 'PP', '', '']);
 
     if (findBrowserExecutable()) {
+      // Also verify file:// disk-backed medium image rendering in PDF (matching MediaService output)
+      const fileImgPath = path.join(tmpDir, 'file-backed-medium.jpg');
+      await fs.writeFile(fileImgPath, asFoundImg.medium.buffer);
+      asFoundImg.medium.dataUri = pathToFileURL(fileImgPath).href;
+      asFoundImg.medium.buffer = Buffer.alloc(0);
+
       const pdfBuf = await generatePdfReport(dataset, { orientation: 'portrait' });
       expect(pdfBuf.subarray(0, 5).toString()).toBe('%PDF-');
       expect(pdfBuf.length).toBeGreaterThan(15000);

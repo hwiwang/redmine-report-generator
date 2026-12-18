@@ -29,6 +29,7 @@ RUN npm run init-templates \
   && mkdir -p .cache output
 
 ENV NODE_ENV=production
+ENV NODE_OPTIONS="--max-old-space-size=512"
 
 EXPOSE 3100
 

@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createReport } from 'docx-templates';
-import { isSeaRuntime, readAssetBuffer } from '../config/runtime-paths.js';
+import { readAssetBuffer } from '../config/runtime-paths.js';
 import { ProcessedImage, ReportDataset } from '../redmine/types.js';
 import { generateLayoutWordReport } from './layout-word.js';
 
@@ -80,7 +80,7 @@ export async function generateWordReport(
     data: enrichedData,
     cmdDelimiter: ['{{', '}}'],
     failFast: false,
-    noSandbox: isSeaRuntime(),
+    noSandbox: true,
     additionalJsContext: {
       renderSideImg: (img: ProcessedImage | null | undefined) => buildImageResult(img, 7.6, 5.8),
       renderWideImg: (img: ProcessedImage | null | undefined) => buildImageResult(img, 14.0, 8.8),
