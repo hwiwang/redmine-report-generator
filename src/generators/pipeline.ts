@@ -26,11 +26,18 @@ export interface GeneratedFileEntry {
   sizeBytes: number;
 }
 
+export interface FormatFailure {
+  format: 'xlsx' | 'docx' | 'pdf';
+  filename: string;
+  error: string;
+}
+
 export interface PipelineResult {
   outputDir: string;
   totalIssues: number;
   files: GeneratedFileEntry[];
   zipFile?: GeneratedFileEntry;
+  warnings?: FormatFailure[];
   dataset: ReportDataset;
 }
 
@@ -49,8 +56,9 @@ async function renderFormatsForDataset(
   outDir: string,
   options: ReportOptions,
   onFormatStart?: (fmt: 'xlsx' | 'docx' | 'pdf', index: number, total: number) => void
-): Promise<GeneratedFileEntry[]> {
+): Promise<{ files: GeneratedFileEntry[]; failures: FormatFailure[] }> {
   const results: GeneratedFileEntry[] = [];
+  const failures: FormatFailure[] = [];
   const total = options.formats.length;
 
   for (let i = 0; i < total; i++) {
@@ -58,26 +66,38 @@ async function renderFormatsForDataset(
     onFormatStart?.(fmt, i, total);
     const filename = `${baseName}.${fmt}`;
     const filePath = path.join(outDir, filename);
-    let buffer: Buffer;
+    const fmtStart = Date.now();
+    try {
+      let buffer: Buffer;
 
-    if (fmt === 'xlsx') {
-      buffer = await generateExcelReport(dataset);
-    } else if (fmt === 'docx') {
-      buffer = await generateWordReport(dataset);
-    } else {
-      buffer = await generatePdfReport(dataset, { orientation: options.orientation });
+      if (fmt === 'xlsx') {
+        buffer = await generateExcelReport(dataset);
+      } else if (fmt === 'docx') {
+        buffer = await generateWordReport(dataset);
+      } else {
+        buffer = await generatePdfReport(dataset, { orientation: options.orientation });
+      }
+
+      await fs.writeFile(filePath, buffer);
+      console.log(`[pipeline] Generated ${filename} (${(buffer.length / 1024).toFixed(1)} KB) in ${Date.now() - fmtStart}ms`);
+      results.push({
+        filename,
+        filePath,
+        format: fmt,
+        sizeBytes: buffer.length,
+      });
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : String(err);
+      console.error(`[pipeline] Failed to render ${filename} after ${Date.now() - fmtStart}ms:`, err);
+      failures.push({
+        format: fmt,
+        filename,
+        error: errorMsg,
+      });
     }
-
-    await fs.writeFile(filePath, buffer);
-    results.push({
-      filename,
-      filePath,
-      format: fmt,
-      sizeBytes: buffer.length,
-    });
   }
 
-  return results;
+  return { files: results, failures };
 }
 
 async function createZipArchive(files: GeneratedFileEntry[], zipPath: string): Promise<GeneratedFileEntry> {
@@ -163,6 +183,7 @@ export async function runReportPipeline(
   await fs.mkdir(deps.outputDir, { recursive: true });
   const dateTag = dataset.generatedDate.replace(/-/g, '');
   const allFiles: GeneratedFileEntry[] = [];
+  const allFailures: FormatFailure[] = [];
 
   if (options.splitByGroup && dataset.groups.length > 1) {
     const chunks = splitDatasetByGroup(dataset, options.groupBy);
@@ -171,15 +192,22 @@ export async function runReportPipeline(
       const basePct = 78 + Math.round((i / chunks.length) * 16);
       const spanPct = 16 / chunks.length;
       const baseName = `${dateTag}_${chunk.safeName}_Report`;
-      const chunkFiles = await renderFormatsForDataset(chunk.dataset, baseName, deps.outputDir, options, (fmt, idx, total) => {
-        const pct = Math.min(94, basePct + Math.round((idx / Math.max(1, total)) * spanPct));
-        onProgress?.({
-          stage: 'rendering',
-          percent: pct,
-          message: `正在生成分组报告 (${i + 1}/${chunks.length}): ${chunk.key} · ${fmt.toUpperCase()} (${idx + 1}/${total})`,
-        });
-      });
-      allFiles.push(...chunkFiles);
+      const chunkResult = await renderFormatsForDataset(
+        chunk.dataset,
+        baseName,
+        deps.outputDir,
+        options,
+        (fmt, idx, total) => {
+          const pct = Math.min(94, basePct + Math.round((idx / Math.max(1, total)) * spanPct));
+          onProgress?.({
+            stage: 'rendering',
+            percent: pct,
+            message: `正在生成分组报告 (${i + 1}/${chunks.length}): ${chunk.key} · ${fmt.toUpperCase()} (${idx + 1}/${total})`,
+          });
+        }
+      );
+      allFiles.push(...chunkResult.files);
+      allFailures.push(...chunkResult.failures);
     }
   } else {
     const baseName = `${dateTag}_Redmine_Report`;
@@ -191,7 +219,13 @@ export async function runReportPipeline(
         message: `正在渲染 ${fmt.toUpperCase()} (${idx + 1}/${total})...`,
       });
     });
-    allFiles.push(...rendered);
+    allFiles.push(...rendered.files);
+    allFailures.push(...rendered.failures);
+  }
+
+  if (allFiles.length === 0) {
+    const summary = allFailures.map((f) => `${f.format.toUpperCase()}: ${f.error}`).join('；');
+    throw new Error(summary || '所有导出格式均生成失败');
   }
 
   let zipFile: GeneratedFileEntry | undefined;
@@ -201,13 +235,19 @@ export async function runReportPipeline(
     zipFile = await createZipArchive(allFiles, zipPath);
   }
 
-  onProgress?.({ stage: 'done', percent: 100, message: `报告生成完成！共 ${dataset.issues.length} 条记录，输出 ${allFiles.length} 个文件。` });
+  const doneMessage =
+    allFailures.length > 0
+      ? `部分格式生成完成：输出 ${allFiles.length} 个文件；失败: ${allFailures.map((f) => `${f.format.toUpperCase()} (${f.error})`).join('；')}`
+      : `报告生成完成！共 ${dataset.issues.length} 条记录，输出 ${allFiles.length} 个文件。`;
+
+  onProgress?.({ stage: 'done', percent: 100, message: doneMessage });
 
   return {
     outputDir: deps.outputDir,
     totalIssues: dataset.issues.length,
     files: allFiles,
     zipFile,
+    warnings: allFailures,
     dataset,
   };
 }

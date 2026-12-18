@@ -54,13 +54,14 @@ export function createApp() {
   }
   app.use(express.json({ limit: '4mb' }));
 
+  const noCacheExtensions = /\.(html|js|css|webmanifest)$/i;
   const publicDir = path.resolve(process.cwd(), 'public');
   if (!isSeaRuntime() && existsSync(publicDir)) {
     app.use(
       express.static(publicDir, {
         setHeaders: (res, filePath) => {
-          if (filePath.endsWith('sw.js') || filePath.endsWith('index.html')) {
-            res.setHeader('Cache-Control', 'no-cache');
+          if (noCacheExtensions.test(filePath)) {
+            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
           }
         },
       })
@@ -76,8 +77,8 @@ export function createApp() {
         }
         const ext = path.extname(reqPath).toLowerCase();
         const mime = STATIC_MIME[ext] || 'application/octet-stream';
-        if (reqPath === 'sw.js' || reqPath === 'index.html') {
-          res.setHeader('Cache-Control', 'no-cache');
+        if (noCacheExtensions.test(reqPath)) {
+          res.setHeader('Cache-Control', 'no-cache, must-revalidate');
         }
         if (ext === '.png') {
           const buf = await readAssetBuffer(assetKey);

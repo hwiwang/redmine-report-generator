@@ -544,6 +544,16 @@ describe('Dual Auth, Cross-Site Manager RBAC, SSRF Guard, Session Isolation & PW
     const ownJobData = await ownJobRes.json();
     expect(ownJobData.status).toBe('done');
     expect(ownJobData.files.length).toBeGreaterThanOrEqual(1);
+    expect(Array.isArray(ownJobData.warnings)).toBe(true);
+    expect(ownJobData.warnings.length).toBe(0);
+
+    // Public JS/CSS static assets carry no-cache headers so CDN/browser do not serve stale bundles
+    const appJsRes = await fetch(`${appBaseUrl}/app.js`);
+    expect(appJsRes.status).toBe(200);
+    expect(appJsRes.headers.get('cache-control')).toContain('no-cache');
+    const stylesCssRes = await fetch(`${appBaseUrl}/styles.css`);
+    expect(stylesCssRes.status).toBe(200);
+    expect(stylesCssRes.headers.get('cache-control')).toContain('no-cache');
 
     // 5. System admin gets all projects without explicit memberships
     const loginAdmin = await fetch(`${appBaseUrl}/api/auth/login`, {

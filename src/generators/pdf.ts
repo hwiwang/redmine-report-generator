@@ -106,12 +106,24 @@ export async function generatePdfReport(
     );
   }
 
+  const t0 = Date.now();
   const html = await renderReportHtml(dataset, hbsPath, cssPath);
+  const htmlBytes = Buffer.byteLength(html, 'utf8');
+  console.log(
+    `[pdf] Rendering ${dataset.issues.length} issues (HTML ${(htmlBytes / (1024 * 1024)).toFixed(2)} MB) via ${executablePath}`
+  );
   const browser = await puppeteer.launch({
     executablePath,
     headless: true,
     protocolTimeout: 300_000,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+    args: [
+      '--no-sandbox',
+      '--disable-setuid-sandbox',
+      '--disable-dev-shm-usage',
+      '--disable-gpu',
+      '--disable-extensions',
+      '--font-render-hinting=none',
+    ],
   });
 
   try {
@@ -139,7 +151,11 @@ export async function generatePdfReport(
         right: '11mm',
       },
     });
+    console.log(`[pdf] Completed ${(pdfUint8.length / (1024 * 1024)).toFixed(2)} MB PDF in ${Date.now() - t0}ms`);
     return Buffer.from(pdfUint8);
+  } catch (err) {
+    console.error(`[pdf] Failed after ${Date.now() - t0}ms:`, err);
+    throw err;
   } finally {
     await browser.close();
   }

@@ -7,7 +7,7 @@ import { listExcelTemplates } from '../config/excel-templates.js';
 import { loadReportProfiles } from '../config/profiles.js';
 import { validateRedmineTargetUrl } from '../config/security.js';
 import { renderReportHtml } from '../generators/pdf.js';
-import { GeneratedFileEntry, runReportPipeline } from '../generators/pipeline.js';
+import { FormatFailure, GeneratedFileEntry, runReportPipeline } from '../generators/pipeline.js';
 import {
   collectIssueAttachmentIds,
   fetchAuthorizedIssues,
@@ -152,6 +152,7 @@ interface ReportJob {
   events: ProgressEvent[];
   files: GeneratedFileEntry[];
   zipFile?: GeneratedFileEntry;
+  warnings?: FormatFailure[];
   totalIssues?: number;
   error?: string;
   listeners: Set<(ev: ProgressEvent) => void>;
@@ -718,6 +719,9 @@ export function createApiRouter(config: ServerConfig): Router {
         preparedBy: parsed.options.preparedBy || ctx.authContext.user.name || ctx.authContext.user.login,
       };
 
+      console.log(
+        `[job ${jobId}] Started (formats=${options.formats.join(',')}, project=${parsed.filter.projectId || 'all'})`
+      );
       let pendingDoneEvent: ProgressEvent | null = null;
       void runReportPipeline(
         {
@@ -741,7 +745,11 @@ export function createApiRouter(config: ServerConfig): Router {
           job.status = 'done';
           job.files = result.files;
           job.zipFile = result.zipFile;
+          job.warnings = result.warnings ?? [];
           job.totalIssues = result.totalIssues;
+          console.log(
+            `[job ${jobId}] Done in ${Date.now() - job.createdAtMs}ms (issues=${result.totalIssues}, files=${result.files.length}, warnings=${job.warnings.length})`
+          );
           emit(
             pendingDoneEvent ?? {
               stage: 'done',
@@ -752,6 +760,7 @@ export function createApiRouter(config: ServerConfig): Router {
         })
         .catch((err) => {
           const message = err instanceof Error ? err.message : String(err);
+          console.error(`[job ${jobId}] Failed after ${Date.now() - job.createdAtMs}ms:`, err);
           job.status = 'error';
           job.error = message;
           emit({ stage: 'error', percent: 100, message });
@@ -782,6 +791,7 @@ export function createApiRouter(config: ServerConfig): Router {
         createdAt: job.createdAt,
         totalIssues: job.totalIssues,
         error: job.error,
+        warnings: job.warnings ?? [],
         files: job.files.map((f) => ({
           filename: f.filename,
           format: f.format,

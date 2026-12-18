@@ -2004,12 +2004,22 @@ async function generateReport() {
   $('downloadLinks').innerHTML = '';
   $('progressFill').style.width = '5%';
   $('progressPct').textContent = '5%';
-  $('progressText').textContent = '正在创建导出任务...';
 
+  const startedAt = Date.now();
+  let lastMessage = '正在创建导出任务...';
   let settled = false;
-  let evtSource = null;
   let pollTimer = null;
+  let elapsedTimer = null;
   let consecutivePollErrors = 0;
+
+  const formatElapsed = () => `${Math.max(0, Math.floor((Date.now() - startedAt) / 1000))}s`;
+
+  const updateProgressText = () => {
+    $('progressText').textContent = settled
+      ? lastMessage
+      : `${lastMessage}（已用时 ${formatElapsed()}）`;
+  };
+  updateProgressText();
 
   const renderProgress = (ev) => {
     if (!ev) return;
@@ -2019,49 +2029,63 @@ async function generateReport() {
       $('progressPct').textContent = `${pct}%`;
     }
     if (ev.message) {
-      $('progressText').textContent = ev.message;
+      lastMessage = ev.message;
+      updateProgressText();
     }
   };
 
   const renderDownloadLinks = (job) => {
-    const links = [];
+    const parts = [];
     if (job.zipFile) {
-      links.push(
+      parts.push(
         `<a class="dl-pill" href="${job.zipFile.downloadUrl}">打包下载全部 (${escapeHtml(job.zipFile.filename)} · ${formatKb(job.zipFile.sizeBytes)})</a>`
       );
     }
     for (const f of job.files || []) {
-      links.push(
+      parts.push(
         `<a class="dl-pill" href="${f.downloadUrl}">下载 ${f.format.toUpperCase()} (${escapeHtml(f.filename)} · ${formatKb(f.sizeBytes)})</a>`
       );
     }
-    $('downloadLinks').innerHTML = links.join('');
+    if (Array.isArray(job.warnings) && job.warnings.length > 0) {
+      const warnLines = job.warnings
+        .map((w) => `<li><strong>${escapeHtml((w.format || '').toUpperCase())}</strong> (${escapeHtml(w.filename || '')}): ${escapeHtml(w.error || '未知错误')}</li>`)
+        .join('');
+      parts.push(
+        `<div class="export-warning-box"><strong>部分格式渲染失败（已保留其余文件下载）：</strong><ul>${warnLines}</ul></div>`
+      );
+    }
+    $('downloadLinks').innerHTML = parts.join('');
+  };
+
+  const stopTimers = () => {
+    if (pollTimer) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+    if (elapsedTimer) {
+      clearInterval(elapsedTimer);
+      elapsedTimer = null;
+    }
   };
 
   const finishJob = (job) => {
     if (settled) return;
     settled = true;
-    if (evtSource) {
-      evtSource.close();
-      evtSource = null;
-    }
-    if (pollTimer) {
-      clearTimeout(pollTimer);
-      pollTimer = null;
-    }
+    stopTimers();
     setGenerateButtonsDisabled(false);
 
     if (job.status === 'done') {
       const lastDone = Array.isArray(job.events)
         ? [...job.events].reverse().find((ev) => ev.stage === 'done')
         : null;
-      renderProgress({
-        percent: 100,
-        message: lastDone?.message || `报告生成完成！共输出 ${(job.files || []).length} 个文件。`,
-      });
+      lastMessage = `${lastDone?.message || `报告生成完成！共输出 ${(job.files || []).length} 个文件。`}（总耗时 ${formatElapsed()}）`;
+      $('progressFill').style.width = '100%';
+      $('progressPct').textContent = '100%';
+      updateProgressText();
       renderDownloadLinks(job);
     } else if (job.status === 'error') {
-      $('progressText').textContent = `错误: ${job.error || '报告生成失败'}`;
+      lastMessage = `错误: ${job.error || '报告生成失败'}（耗时 ${formatElapsed()}）`;
+      updateProgressText();
     }
   };
 
@@ -2085,23 +2109,16 @@ async function generateReport() {
       consecutivePollErrors += 1;
       if (consecutivePollErrors >= 10) {
         settled = true;
+        stopTimers();
         setGenerateButtonsDisabled(false);
-        $('progressText').textContent = `连接已中断，无法获取任务状态: ${err.message}`;
+        lastMessage = `连接已中断，无法获取任务状态: ${err.message}`;
+        updateProgressText();
         return;
       }
       if (!settled) {
         pollTimer = setTimeout(() => void pollOnce(jobId), 2000);
       }
     }
-  };
-
-  const fallbackToPolling = (jobId) => {
-    if (settled || pollTimer) return;
-    if (evtSource) {
-      evtSource.close();
-      evtSource = null;
-    }
-    void pollOnce(jobId);
   };
 
   try {
@@ -2111,36 +2128,15 @@ async function generateReport() {
       body: JSON.stringify(payload),
     });
 
-    evtSource = new EventSource(`/api/reports/jobs/${jobId}/events`);
-    evtSource.onmessage = async (event) => {
-      if (settled) return;
-      const ev = JSON.parse(event.data);
-      renderProgress(ev);
-
-      if (ev.stage === 'done' || ev.stage === 'error') {
-        if (evtSource) {
-          evtSource.close();
-          evtSource = null;
-        }
-        try {
-          const job = await apiJson(`/api/reports/jobs/${jobId}`);
-          if (job.status === 'done' || job.status === 'error') {
-            finishJob(job);
-          } else {
-            fallbackToPolling(jobId);
-          }
-        } catch {
-          fallbackToPolling(jobId);
-        }
-      }
-    };
-    evtSource.onerror = () => {
-      if (settled) return;
-      fallbackToPolling(jobId);
-    };
+    elapsedTimer = setInterval(() => {
+      if (!settled) updateProgressText();
+    }, 1000);
+    await pollOnce(jobId);
   } catch (err) {
     settled = true;
-    $('progressText').textContent = `错误: ${err.message}`;
+    stopTimers();
+    lastMessage = `错误: ${err.message}`;
+    updateProgressText();
     setGenerateButtonsDisabled(false);
   }
 }

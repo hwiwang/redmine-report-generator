@@ -1343,3 +1343,20 @@ body {
     padding-bottom: 14px;
   }
 }
+
+.export-warning-box {
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.export-warning-box ul {
+  margin: 4px 0 0 18px;
+  padding: 0;
+}
