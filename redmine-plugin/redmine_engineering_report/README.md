@@ -21,6 +21,10 @@ docker compose pull && docker compose up -d
 
 默认监听 `3100` 端口（健康检查 `GET http://127.0.0.1:3100/api/health`）。
 
+> **安全配置提示（重要）**：Docker 镜像公网默认关闭 Header 透传鉴权（`ALLOW_HEADER_AUTH=false`）。启用本插件与报告引擎联动时，请在 `deploy/.env` 中显式设置：
+> - `ALLOW_HEADER_AUTH=true`
+> - `PLUGIN_SHARED_SECRET=<自定义高强度随机密钥>`（强烈建议配置，并在下方 Redmine 插件设置中填入相同密钥）
+
 ### 2. 安装本插件到 Redmine
 
 1. 将整个 `redmine_engineering_report` 文件夹复制到 Redmine 的 `plugins/` 目录：

@@ -1,6 +1,6 @@
 @page {
   size: A4;
-  margin: 14mm 12mm 16mm 12mm;
+  margin: 15mm 11mm 15mm 11mm;
 }
 
 * {
@@ -47,6 +47,30 @@ body {
   flex-direction: column;
   justify-content: space-between;
   padding: 12px 6px;
+}
+
+body.orientation-landscape .cover-page {
+  min-height: 168mm;
+  padding: 4px 4px;
+}
+
+body.orientation-landscape .cover-hero {
+  margin: 10px 0 10px;
+  padding: 14px 20px;
+}
+
+body.orientation-landscape .cover-kpi-grid {
+  margin: 8px 0 10px;
+}
+
+body.orientation-landscape .cover-meta-table,
+body.orientation-landscape .sign-table {
+  margin-bottom: 8px;
+}
+
+body.orientation-landscape .sign-cell {
+  padding: 10px 12px;
+  height: 50px;
 }
 
 .cover-top-bar {
@@ -256,8 +280,6 @@ body {
   padding: 10px 12px;
   margin-bottom: 12px;
   background: #ffffff;
-  break-inside: avoid;
-  page-break-inside: avoid;
 }
 
 .issue-card-header {
@@ -268,6 +290,8 @@ body {
   padding-bottom: 7px;
   margin-bottom: 8px;
   border-bottom: 1px solid #e2e8f0;
+  break-after: avoid;
+  page-break-after: avoid;
 }
 
 .issue-id-subject {
@@ -312,6 +336,8 @@ body {
   width: 100%;
   border-collapse: collapse;
   margin-bottom: 8px;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .issue-meta-grid th,
@@ -358,6 +384,8 @@ body {
   grid-template-columns: 1fr 1fr;
   gap: 10px;
   margin-top: 6px;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .photo-compare-grid.single-slot {
@@ -369,6 +397,8 @@ body {
   border-radius: 4px;
   overflow: hidden;
   background: #ffffff;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .photo-slot-title {
@@ -438,6 +468,8 @@ body {
   border: 1px solid #cbd5e1;
   border-radius: 4px;
   overflow: hidden;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .photo-frame-sm {
@@ -485,6 +517,11 @@ body {
 .journals-table {
   width: 100%;
   border-collapse: collapse;
+}
+
+.journals-table tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .journals-table th,

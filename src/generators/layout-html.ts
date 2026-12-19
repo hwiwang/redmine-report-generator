@@ -11,6 +11,13 @@ import {
 } from '../redmine/types.js';
 
 const DEFAULT_CSS_PATH = path.resolve(process.cwd(), 'templates', 'pdf', 'report.css');
+let cachedDefaultLayoutCss: string | null = null;
+
+async function loadDefaultLayoutCss(): Promise<string> {
+  if (cachedDefaultLayoutCss !== null) return cachedDefaultLayoutCss;
+  cachedDefaultLayoutCss = await readAssetText('templates/pdf/report.css');
+  return cachedDefaultLayoutCss;
+}
 
 function escapeHtml(val: unknown): string {
   return String(val ?? '')
@@ -199,19 +206,29 @@ export async function renderLayoutHtml(
 ): Promise<string> {
   const baseCss =
     cssPath === DEFAULT_CSS_PATH
-      ? await readAssetText('templates/pdf/report.css')
+      ? await loadDefaultLayoutCss()
       : await fs.readFile(cssPath, 'utf8');
   const accent = sanitizeHexColor(layout.page.accentColor);
   const isLandscape = layout.page.orientation === 'landscape';
 
+  const landscapeOverride = isLandscape
+    ? `
+    .cover-page { min-height: 172mm; padding: 6px 6px; }
+    .cover-hero { margin: 14px 0 12px; padding: 16px 20px; }
+    .cover-kpi-grid { margin: 10px 0 12px; }
+    .sign-cell { height: 54px; padding: 10px 12px; }
+    `
+    : '';
+
   const designerCss = `
-    @page { size: A4 ${isLandscape ? 'landscape' : 'portrait'}; margin: 14mm 12mm 16mm 12mm; }
+    @page { size: A4 ${isLandscape ? 'landscape' : 'portrait'}; margin: 15mm 11mm 15mm 11mm; }
+    ${landscapeOverride}
     :root { --designer-accent: ${accent}; }
     .brand-badge, .data-table th, .sign-table th, .group-header { background: var(--designer-accent) !important; border-color: var(--designer-accent) !important; }
     .section-heading { color: var(--designer-accent) !important; border-bottom-color: var(--designer-accent) !important; }
     .cover-top-bar { border-bottom-color: var(--designer-accent) !important; }
     .cover-hero { border-left-color: var(--designer-accent) !important; }
-    .designer-grid-row { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px; }
+    .designer-grid-row { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px; break-inside: avoid; page-break-inside: avoid; }
     .designer-grid-row:last-child { margin-bottom: 0; }
     .d-cell { border: 1px solid #cbd5e1; border-radius: 4px; padding: 5px 8px; overflow-wrap: break-word; min-width: 0; }
     .d-cell-label { font-size: 9px; font-weight: 700; color: #475569; margin-bottom: 2px; text-transform: none; }
@@ -345,7 +362,7 @@ export async function renderLayoutHtml(
   <title>${escapeHtml(dataset.titleZh)} / ${escapeHtml(dataset.titleEn)}</title>
   <style>${baseCss}\n${designerCss}</style>
 </head>
-<body>
+<body${isLandscape ? ' class="orientation-landscape"' : ''}>
   ${bannerHtml}
   ${coverHtml}
   ${summaryHtml}

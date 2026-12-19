@@ -11,6 +11,7 @@ import {
   ManagerAuthContext,
   ProgressEvent,
   RedmineAuth,
+  RedmineMetadata,
   ReportDataset,
   ReportFilter,
   ReportOptions,
@@ -46,6 +47,9 @@ export interface PipelineDeps {
   apiKey?: string;
   auth?: RedmineAuth;
   authContext?: ManagerAuthContext;
+  /** Optional pre-fetched or session-cached metadata provider to avoid redundant Redmine API calls */
+  metadata?: RedmineMetadata;
+  getMetadata?: () => Promise<RedmineMetadata>;
   cacheDir: string;
   outputDir: string;
 }
@@ -84,7 +88,8 @@ async function renderFormatsForDataset(
   baseName: string,
   outDir: string,
   options: ReportOptions,
-  onFormatStart?: (fmt: 'xlsx' | 'docx' | 'pdf', index: number, total: number) => void
+  onFormatStart?: (fmt: 'xlsx' | 'docx' | 'pdf', index: number, total: number) => void,
+  releaseAfterFormat = true
 ): Promise<{ files: GeneratedFileEntry[]; failures: FormatFailure[] }> {
   const results: GeneratedFileEntry[] = [];
   const failures: FormatFailure[] = [];
@@ -131,12 +136,14 @@ async function renderFormatsForDataset(
         error: errorMsg,
       });
     } finally {
-      const remaining = options.formats.slice(i + 1);
-      if (fmt === 'xlsx' && !remaining.includes('xlsx')) {
-        releaseDatasetImageBuffers(dataset, 'thumb');
-      }
-      if (fmt === 'docx' && !remaining.includes('docx')) {
-        releaseDatasetImageBuffers(dataset, 'medium');
+      if (releaseAfterFormat) {
+        const remaining = options.formats.slice(i + 1);
+        if (fmt === 'xlsx' && !remaining.includes('xlsx')) {
+          releaseDatasetImageBuffers(dataset, 'thumb');
+        }
+        if (fmt === 'docx' && !remaining.includes('docx')) {
+          releaseDatasetImageBuffers(dataset, 'medium');
+        }
       }
     }
   }
@@ -185,8 +192,14 @@ export async function runReportPipeline(
     onProgress?.({ stage: 'fetching', percent: pct, message: `已拉取 ${p.fetched}/${p.total} 条记录...` });
   };
 
+  const metadataPromise = deps.metadata
+    ? Promise.resolve(deps.metadata)
+    : deps.getMetadata
+      ? deps.getMetadata()
+      : client.getMetadata();
+
   const [metadata, fetched] = await Promise.all([
-    client.getMetadata(),
+    metadataPromise,
     deps.authContext
       ? fetchAuthorizedIssues(client, filter, deps.authContext, progressHandler)
       : client.fetchIssues(filter, progressHandler),
@@ -215,11 +228,22 @@ export async function runReportPipeline(
     });
   }
 
+  const mediaLoadOptions = {
+    loadThumbBuffer: options.formats.includes('xlsx'),
+    loadMediumBuffer: options.formats.includes('docx'),
+  };
+
   onProgress?.({ stage: 'media', percent: 50, message: '正在解析自定义图片字段与附件并生成压缩缓存...' });
-  const mediaMap = await mediaService.processIssuesMedia(issues, metadata.customFields, 4, (done, total) => {
-    const pct = 50 + Math.round((done / Math.max(1, total)) * 24);
-    onProgress?.({ stage: 'media', percent: pct, message: `图片处理进度 ${done}/${total}...` });
-  });
+  const mediaMap = await mediaService.processIssuesMedia(
+    issues,
+    metadata.customFields,
+    4,
+    (done, total) => {
+      const pct = 50 + Math.round((done / Math.max(1, total)) * 24);
+      onProgress?.({ stage: 'media', percent: pct, message: `图片处理进度 ${done}/${total}...` });
+    },
+    mediaLoadOptions
+  );
 
   onProgress?.({ stage: 'normalizing', percent: 76, message: '正在聚合统计数据与构建分组模型...' });
   const dataset = buildReportDataset(issues, mediaMap, metadata, options, deps.redmineUrl);
@@ -248,11 +272,15 @@ export async function runReportPipeline(
             percent: pct,
             message: `正在生成分组报告 (${i + 1}/${chunks.length}): ${chunk.key} · ${fmt.toUpperCase()} (${idx + 1}/${total})`,
           });
-        }
+        },
+        false
       );
       allFiles.push(...chunkResult.files);
       allFailures.push(...chunkResult.failures);
     }
+    // Release shared image buffers only after all split groups have finished rendering
+    releaseDatasetImageBuffers(dataset, 'thumb');
+    releaseDatasetImageBuffers(dataset, 'medium');
   } else {
     const baseName = `${dateTag}_Redmine_Report`;
     const rendered = await renderFormatsForDataset(dataset, baseName, deps.outputDir, options, (fmt, idx, total) => {

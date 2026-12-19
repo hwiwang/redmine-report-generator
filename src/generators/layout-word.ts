@@ -14,6 +14,7 @@ import {
   ShadingType,
   Table,
   TableCell,
+  TableLayoutType,
   TableRow,
   TextRun,
   WidthType,
@@ -26,10 +27,44 @@ import {
   StatBucket,
   TemplateBlock,
 } from '../redmine/types.js';
+import { stripHtmlToPlainText } from './excel-utils.js';
 
 const BORDER_COLOR = 'CBD5E1';
 const META_LABEL = 'F1F5F9';
 const SUB_HEADER = 'EBF3FA';
+const WORD_FONT = {
+  name: 'Microsoft YaHei',
+  ascii: 'Microsoft YaHei',
+  hAnsi: 'Microsoft YaHei',
+  eastAsia: 'Microsoft YaHei',
+};
+const A4_PORTRAIT_USABLE_DXA = 10306; // 11906 - 800*2 margins
+const A4_LANDSCAPE_USABLE_DXA = 15238; // 16838 - 800*2 margins
+
+export function computeDxaColumnWidths(weights: number[], totalDxa: number): number[] {
+  if (weights.length === 0) return [];
+  const safeWeights = weights.map((w) => Math.max(1, Number.isFinite(w) ? w : 1));
+  const sum = safeWeights.reduce((acc, w) => acc + w, 0);
+  const widths: number[] = [];
+  let allocated = 0;
+
+  for (let i = 0; i < safeWeights.length; i++) {
+    if (i === safeWeights.length - 1) {
+      widths.push(Math.max(400, totalDxa - allocated));
+    } else {
+      const w = Math.max(400, Math.round((safeWeights[i] / sum) * totalDxa));
+      widths.push(w);
+      allocated += w;
+    }
+  }
+
+  return widths;
+}
+
+function cleanRichText(val: string): string {
+  if (!val || !/<[^>]+>/.test(val)) return val;
+  return stripHtmlToPlainText(val);
+}
 
 const cellBorders = {
   top: { style: BorderStyle.SINGLE, size: 4, color: BORDER_COLOR },
@@ -56,7 +91,7 @@ function runText(text: string, opts?: { bold?: boolean; size?: number; color?: s
     bold: opts?.bold ?? false,
     size: opts?.size ?? 19,
     color: opts?.color ?? '1E293B',
-    font: 'Microsoft YaHei',
+    font: WORD_FONT,
   });
 }
 
@@ -69,10 +104,12 @@ function paraText(
     align?: (typeof AlignmentType)[keyof typeof AlignmentType];
     spacingAfter?: number;
     spacingBefore?: number;
+    keepNext?: boolean;
   }
 ): Paragraph {
   return new Paragraph({
     alignment: opts?.align ?? AlignmentType.LEFT,
+    keepNext: opts?.keepNext,
     spacing: { before: opts?.spacingBefore ?? 0, after: opts?.spacingAfter ?? 60 },
     children: [runText(text, opts)],
   });
@@ -85,22 +122,24 @@ function simpleCell(
     bold?: boolean;
     color?: string;
     size?: number;
-    widthPct?: number;
+    widthDxa?: number;
     align?: (typeof AlignmentType)[keyof typeof AlignmentType];
     columnSpan?: number;
+    keepNext?: boolean;
   }
 ): TableCell {
   const lines = text.split('\n');
   return new TableCell({
     borders: cellBorders,
     columnSpan: opts?.columnSpan,
-    width: opts?.widthPct ? { size: opts.widthPct, type: WidthType.PERCENTAGE } : undefined,
+    width: opts?.widthDxa ? { size: opts.widthDxa, type: WidthType.DXA } : undefined,
     shading: opts?.bg ? { type: ShadingType.CLEAR, fill: opts.bg, color: 'auto' } : undefined,
     margins: { top: 60, bottom: 60, left: 90, right: 90 },
     children: lines.map(
       (line) =>
         new Paragraph({
           alignment: opts?.align ?? AlignmentType.LEFT,
+          keepNext: opts?.keepNext,
           spacing: { before: 0, after: 20 },
           children: [
             runText(line, {
@@ -114,31 +153,41 @@ function simpleCell(
   });
 }
 
-function buildStatTable(firstCol: string, buckets: StatBucket[], primaryHex: string): Table {
+function buildStatTable(
+  firstCol: string,
+  buckets: StatBucket[],
+  primaryHex: string,
+  usableDxa: number
+): Table {
+  const colWidths = computeDxaColumnWidths([38, 12, 13, 13, 12, 12], usableDxa);
   return new Table({
-    width: { size: 100, type: WidthType.PERCENTAGE },
+    layout: TableLayoutType.FIXED,
+    columnWidths: colWidths,
+    width: { size: usableDxa, type: WidthType.DXA },
     rows: [
       new TableRow({
         tableHeader: true,
+        cantSplit: true,
         children: [
-          simpleCell(firstCol, { bg: primaryHex, color: 'FFFFFF', bold: true, widthPct: 38 }),
-          simpleCell('总数 / Total', { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.RIGHT, widthPct: 12 }),
-          simpleCell('未关闭 / Open', { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.RIGHT, widthPct: 13 }),
-          simpleCell('待验证 / Completed', { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.RIGHT, widthPct: 13 }),
-          simpleCell('已关闭 / Closed', { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.RIGHT, widthPct: 12 }),
-          simpleCell('关闭率 / Rate', { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.RIGHT, widthPct: 12 }),
+          simpleCell(firstCol, { bg: primaryHex, color: 'FFFFFF', bold: true, widthDxa: colWidths[0] }),
+          simpleCell('总数 / Total', { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.RIGHT, widthDxa: colWidths[1] }),
+          simpleCell('未关闭 / Open', { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.RIGHT, widthDxa: colWidths[2] }),
+          simpleCell('待验证 / Completed', { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.RIGHT, widthDxa: colWidths[3] }),
+          simpleCell('已关闭 / Closed', { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.RIGHT, widthDxa: colWidths[4] }),
+          simpleCell('关闭率 / Rate', { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.RIGHT, widthDxa: colWidths[5] }),
         ],
       }),
       ...buckets.map(
         (b, idx) =>
           new TableRow({
+            cantSplit: true,
             children: [
-              simpleCell(b.name, { bg: idx % 2 === 1 ? 'F8FAFC' : undefined }),
-              simpleCell(String(b.total), { align: AlignmentType.RIGHT, bg: idx % 2 === 1 ? 'F8FAFC' : undefined }),
-              simpleCell(String(b.open), { align: AlignmentType.RIGHT, bg: idx % 2 === 1 ? 'F8FAFC' : undefined }),
-              simpleCell(String(b.completed), { align: AlignmentType.RIGHT, bg: idx % 2 === 1 ? 'F8FAFC' : undefined }),
-              simpleCell(String(b.closed), { align: AlignmentType.RIGHT, bg: idx % 2 === 1 ? 'F8FAFC' : undefined }),
-              simpleCell(b.closureRate, { align: AlignmentType.RIGHT, bg: idx % 2 === 1 ? 'F8FAFC' : undefined }),
+              simpleCell(b.name, { bg: idx % 2 === 1 ? 'F8FAFC' : undefined, widthDxa: colWidths[0] }),
+              simpleCell(String(b.total), { align: AlignmentType.RIGHT, bg: idx % 2 === 1 ? 'F8FAFC' : undefined, widthDxa: colWidths[1] }),
+              simpleCell(String(b.open), { align: AlignmentType.RIGHT, bg: idx % 2 === 1 ? 'F8FAFC' : undefined, widthDxa: colWidths[2] }),
+              simpleCell(String(b.completed), { align: AlignmentType.RIGHT, bg: idx % 2 === 1 ? 'F8FAFC' : undefined, widthDxa: colWidths[3] }),
+              simpleCell(String(b.closed), { align: AlignmentType.RIGHT, bg: idx % 2 === 1 ? 'F8FAFC' : undefined, widthDxa: colWidths[4] }),
+              simpleCell(b.closureRate, { align: AlignmentType.RIGHT, bg: idx % 2 === 1 ? 'F8FAFC' : undefined, widthDxa: colWidths[5] }),
             ],
           })
       ),
@@ -146,9 +195,10 @@ function buildStatTable(firstCol: string, buckets: StatBucket[], primaryHex: str
   });
 }
 
-function fitPx(srcW: number, srcH: number, maxWpx: number, maxHpx: number): { width: number; height: number } {
+export function fitPx(srcW: number, srcH: number, maxWpx: number, maxHpx: number): { width: number; height: number } {
   if (!srcW || !srcH) return { width: Math.round(maxWpx), height: Math.round(maxHpx) };
-  const ratio = Math.min(maxWpx / srcW, maxHpx / srcH);
+  // Never upscale small images beyond their original pixel dimensions
+  const ratio = Math.min(maxWpx / srcW, maxHpx / srcH, 1);
   return {
     width: Math.max(40, Math.round(srcW * ratio)),
     height: Math.max(40, Math.round(srcH * ratio)),
@@ -158,7 +208,8 @@ function fitPx(srcW: number, srcH: number, maxWpx: number, maxHpx: number): { wi
 function buildBlockCell(
   issue: NormalizedIssue,
   block: TemplateBlock,
-  widthPct: number,
+  widthDxa: number,
+  usableDxa: number,
   usableWidthPx: number
 ): TableCell {
   const align = toDocxAlign(block.align);
@@ -171,7 +222,12 @@ function buildBlockCell(
     if (block.showLabel !== false && block.label) {
       children.push(paraText(block.label, { bold: true, size: 16, color: '475569', align, spacingAfter: 20 }));
     }
-    const val = getIssueFieldValue(issue, block.fieldKey || '').trim() || '-';
+    const rawVal = getIssueFieldValue(issue, block.fieldKey || '');
+    const cleaned =
+      block.fieldKey === 'description' || block.fieldKey === 'latestNotes'
+        ? cleanRichText(rawVal)
+        : rawVal;
+    const val = cleaned.trim() || '-';
     for (const line of val.split('\n')) {
       children.push(paraText(line, { bold: block.bold, size: textSize, color: '0F172A', align, spacingAfter: 20 }));
     }
@@ -181,17 +237,25 @@ function buildBlockCell(
       paraText(label, { bold: true, size: 17, color: '1B365D', align: AlignmentType.CENTER, spacingAfter: 40 })
     );
     const imgs = resolveLayoutBlockImages(issue, block.fieldKey);
-    const maxWpx = Math.max(120, usableWidthPx * (widthPct / 100) - 24);
-    const maxHpx = Math.min(420, Math.max(90, block.imageHeightPx || 190));
+    const maxWpx = Math.max(120, usableWidthPx * (widthDxa / Math.max(1, usableDxa)) - 24);
+    const baseMaxHpx = Math.min(420, Math.max(90, block.imageHeightPx || 190));
+    // Cap per-image height when stacking multiple images in one cell to avoid single-cell page overflow
+    const displayedImgs = imgs.slice(0, 4);
+    const perImgMaxHpx =
+      displayedImgs.length >= 3
+        ? Math.min(baseMaxHpx, 130)
+        : displayedImgs.length === 2
+          ? Math.min(baseMaxHpx, 165)
+          : baseMaxHpx;
 
     if (imgs.length === 0) {
       children.push(
         paraText('暂无照片 / No Photo', { size: 17, color: '94A3B8', align: AlignmentType.CENTER, spacingAfter: 40 })
       );
     } else {
-      for (const img of imgs.slice(0, 4)) {
+      for (const img of displayedImgs) {
         if (img.medium.buffer && img.medium.buffer.length > 0) {
-          const dims = fitPx(img.medium.width, img.medium.height, maxWpx, maxHpx);
+          const dims = fitPx(img.medium.width, img.medium.height, maxWpx, perImgMaxHpx);
           children.push(
             new Paragraph({
               alignment: AlignmentType.CENTER,
@@ -223,7 +287,8 @@ function buildBlockCell(
       children.push(paraText('暂无处理记录 / No Journals', { size: 16, color: '94A3B8' }));
     } else {
       for (const j of issue.journals) {
-        const line = `[${j.createdOn}] ${j.user}: ${[j.changesSummary, j.notes].filter(Boolean).join(' | ')}`;
+        const cleanNotes = cleanRichText(j.notes);
+        const line = `[${j.createdOn}] ${j.user}: ${[j.changesSummary, cleanNotes].filter(Boolean).join(' | ')}`;
         children.push(paraText(line, { size: 16, color: '334155', spacingAfter: 25 }));
       }
     }
@@ -267,7 +332,7 @@ function buildBlockCell(
 
   return new TableCell({
     borders: cellBorders,
-    width: { size: widthPct, type: WidthType.PERCENTAGE },
+    width: { size: widthDxa, type: WidthType.DXA },
     shading,
     margins: { top: 70, bottom: 70, left: 95, right: 95 },
     children,
@@ -281,11 +346,16 @@ export async function generateLayoutWordReport(
   const primaryHex = sanitizeWordHex(layout.page.accentColor);
   const isLandscape = layout.page.orientation === 'landscape';
   const usableWidthPx = isLandscape ? 880 : 580;
+  const usableDxa = isLandscape ? A4_LANDSCAPE_USABLE_DXA : A4_PORTRAIT_USABLE_DXA;
 
   const docChildren: Array<Paragraph | Table> = [];
 
   // === COVER PAGE ===
   if (layout.page.showCover) {
+    const kpiCols = computeDxaColumnWidths([20, 20, 20, 20, 20], usableDxa);
+    const metaCols = computeDxaColumnWidths([22, 28, 22, 28], usableDxa);
+    const sigCols = computeDxaColumnWidths([33, 33, 34], usableDxa);
+
     docChildren.push(
       paraText(`${dataset.companyName}  |  ${dataset.projectTitle}`, {
         bold: true,
@@ -304,54 +374,63 @@ export async function generateLayoutWordReport(
       paraText(dataset.titleEn, { bold: true, size: 28, color: primaryHex, spacingAfter: 100 }),
       paraText(dataset.subtitle || '', { size: 21, color: '475569', spacingAfter: 300 }),
       new Table({
-        width: { size: 100, type: WidthType.PERCENTAGE },
+        layout: TableLayoutType.FIXED,
+        columnWidths: kpiCols,
+        width: { size: usableDxa, type: WidthType.DXA },
         rows: [
           new TableRow({
+            cantSplit: true,
             children: [
-              simpleCell('总项数 / Total', { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.CENTER, widthPct: 20 }),
-              simpleCell('未关闭 / Open', { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.CENTER, widthPct: 20 }),
-              simpleCell('待验证 / Completed', { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.CENTER, widthPct: 20 }),
-              simpleCell('已关闭 / Closed', { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.CENTER, widthPct: 20 }),
-              simpleCell('关闭率 / Rate', { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.CENTER, widthPct: 20 }),
+              simpleCell('总项数 / Total', { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.CENTER, widthDxa: kpiCols[0] }),
+              simpleCell('未关闭 / Open', { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.CENTER, widthDxa: kpiCols[1] }),
+              simpleCell('待验证 / Completed', { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.CENTER, widthDxa: kpiCols[2] }),
+              simpleCell('已关闭 / Closed', { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.CENTER, widthDxa: kpiCols[3] }),
+              simpleCell('关闭率 / Rate', { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.CENTER, widthDxa: kpiCols[4] }),
             ],
           }),
           new TableRow({
+            cantSplit: true,
             children: [
-              simpleCell(String(dataset.stats.total), { bold: true, size: 24, align: AlignmentType.CENTER }),
-              simpleCell(String(dataset.stats.openCount), { bold: true, size: 24, align: AlignmentType.CENTER, color: '1E40AF' }),
-              simpleCell(String(dataset.stats.completedCount), { bold: true, size: 24, align: AlignmentType.CENTER, color: '3730A3' }),
-              simpleCell(String(dataset.stats.closedCount), { bold: true, size: 24, align: AlignmentType.CENTER, color: '166534' }),
-              simpleCell(dataset.stats.closureRate, { bold: true, size: 24, align: AlignmentType.CENTER, color: '0F766E' }),
+              simpleCell(String(dataset.stats.total), { bold: true, size: 24, align: AlignmentType.CENTER, widthDxa: kpiCols[0] }),
+              simpleCell(String(dataset.stats.openCount), { bold: true, size: 24, align: AlignmentType.CENTER, color: '1E40AF', widthDxa: kpiCols[1] }),
+              simpleCell(String(dataset.stats.completedCount), { bold: true, size: 24, align: AlignmentType.CENTER, color: '3730A3', widthDxa: kpiCols[2] }),
+              simpleCell(String(dataset.stats.closedCount), { bold: true, size: 24, align: AlignmentType.CENTER, color: '166534', widthDxa: kpiCols[3] }),
+              simpleCell(dataset.stats.closureRate, { bold: true, size: 24, align: AlignmentType.CENTER, color: '0F766E', widthDxa: kpiCols[4] }),
             ],
           }),
         ],
       }),
       paraText('', { spacingAfter: 160 }),
       new Table({
-        width: { size: 100, type: WidthType.PERCENTAGE },
+        layout: TableLayoutType.FIXED,
+        columnWidths: metaCols,
+        width: { size: usableDxa, type: WidthType.DXA },
         rows: [
           new TableRow({
+            cantSplit: true,
             children: [
-              simpleCell('项目名称 / Project', { bg: META_LABEL, bold: true, widthPct: 22 }),
-              simpleCell(dataset.projectTitle, { widthPct: 28 }),
-              simpleCell('生成日期 / Generated', { bg: META_LABEL, bold: true, widthPct: 22 }),
-              simpleCell(dataset.generatedAt, { widthPct: 28 }),
+              simpleCell('项目名称 / Project', { bg: META_LABEL, bold: true, widthDxa: metaCols[0] }),
+              simpleCell(dataset.projectTitle, { widthDxa: metaCols[1] }),
+              simpleCell('生成日期 / Generated', { bg: META_LABEL, bold: true, widthDxa: metaCols[2] }),
+              simpleCell(dataset.generatedAt, { widthDxa: metaCols[3] }),
             ],
           }),
           new TableRow({
+            cantSplit: true,
             children: [
-              simpleCell('数据来源 / Source', { bg: META_LABEL, bold: true }),
-              simpleCell(dataset.redmineUrl),
-              simpleCell('编制人 / Prepared By', { bg: META_LABEL, bold: true }),
-              simpleCell(dataset.preparedBy),
+              simpleCell('数据来源 / Source', { bg: META_LABEL, bold: true, widthDxa: metaCols[0] }),
+              simpleCell(dataset.redmineUrl, { widthDxa: metaCols[1] }),
+              simpleCell('编制人 / Prepared By', { bg: META_LABEL, bold: true, widthDxa: metaCols[2] }),
+              simpleCell(dataset.preparedBy, { widthDxa: metaCols[3] }),
             ],
           }),
           new TableRow({
+            cantSplit: true,
             children: [
-              simpleCell('分组维度 / Grouped By', { bg: META_LABEL, bold: true }),
-              simpleCell(dataset.groupByLabel),
-              simpleCell('筛选条件 / Filter', { bg: META_LABEL, bold: true }),
-              simpleCell(dataset.filterSummary),
+              simpleCell('分组维度 / Grouped By', { bg: META_LABEL, bold: true, widthDxa: metaCols[0] }),
+              simpleCell(dataset.groupByLabel, { widthDxa: metaCols[1] }),
+              simpleCell('筛选条件 / Filter', { bg: META_LABEL, bold: true, widthDxa: metaCols[2] }),
+              simpleCell(dataset.filterSummary, { widthDxa: metaCols[3] }),
             ],
           }),
         ],
@@ -362,24 +441,29 @@ export async function generateLayoutWordReport(
       docChildren.push(
         paraText('', { spacingAfter: 240 }),
         new Table({
-          width: { size: 100, type: WidthType.PERCENTAGE },
+          layout: TableLayoutType.FIXED,
+          columnWidths: sigCols,
+          width: { size: usableDxa, type: WidthType.DXA },
           rows: [
             new TableRow({
+              cantSplit: true,
               children: [
-                simpleCell(dataset.coverSig1, { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.CENTER, widthPct: 33 }),
-                simpleCell(dataset.coverSig2, { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.CENTER, widthPct: 33 }),
-                simpleCell(dataset.coverSig3, { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.CENTER, widthPct: 34 }),
+                simpleCell(dataset.coverSig1, { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.CENTER, widthDxa: sigCols[0] }),
+                simpleCell(dataset.coverSig2, { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.CENTER, widthDxa: sigCols[1] }),
+                simpleCell(dataset.coverSig3, { bg: primaryHex, color: 'FFFFFF', bold: true, align: AlignmentType.CENTER, widthDxa: sigCols[2] }),
               ],
             }),
             new TableRow({
+              cantSplit: true,
               children: [
                 simpleCell(
                   dataset.coverSignAutoFillFirst
                     ? `姓名/Name: ${dataset.preparedBy}\n日期/Date: ${dataset.generatedDate}`
-                    : '姓名/Name: _____________\n日期/Date: _____________'
+                    : '姓名/Name: _____________\n日期/Date: _____________',
+                  { widthDxa: sigCols[0] }
                 ),
-                simpleCell('姓名/Name: _____________\n日期/Date: _____________'),
-                simpleCell('姓名/Name: _____________\n日期/Date: _____________'),
+                simpleCell('姓名/Name: _____________\n日期/Date: _____________', { widthDxa: sigCols[1] }),
+                simpleCell('姓名/Name: _____________\n日期/Date: _____________', { widthDxa: sigCols[2] }),
               ],
             }),
           ],
@@ -393,24 +477,25 @@ export async function generateLayoutWordReport(
     docChildren.push(
       new Paragraph({
         heading: HeadingLevel.HEADING_1,
+        keepNext: true,
         children: [
           ...(layout.page.showCover ? [new PageBreak()] : []),
           runText('1. 统计汇总 / Executive Summary', { bold: true, size: 28, color: primaryHex }),
         ],
         spacing: { after: 140 },
       }),
-      paraText(`1.1 按分组统计 / Breakdown (${dataset.groupByLabel})`, { bold: true, size: 22, color: primaryHex, spacingAfter: 70 }),
-      buildStatTable('分组 / Group', dataset.stats.byGroup, primaryHex),
-      paraText('1.2 按状态统计 / By Status', { bold: true, size: 22, color: primaryHex, spacingBefore: 140, spacingAfter: 70 }),
-      buildStatTable('状态 / Status', dataset.stats.byStatus, primaryHex),
-      paraText('1.3 按等级统计 / By Priority', { bold: true, size: 22, color: primaryHex, spacingBefore: 140, spacingAfter: 70 }),
-      buildStatTable('等级 / Priority', dataset.stats.byPriority, primaryHex)
+      paraText(`1.1 按分组统计 / Breakdown (${dataset.groupByLabel})`, { bold: true, size: 22, color: primaryHex, spacingAfter: 70, keepNext: true }),
+      buildStatTable('分组 / Group', dataset.stats.byGroup, primaryHex, usableDxa),
+      paraText('1.2 按状态统计 / By Status', { bold: true, size: 22, color: primaryHex, spacingBefore: 140, spacingAfter: 70, keepNext: true }),
+      buildStatTable('状态 / Status', dataset.stats.byStatus, primaryHex, usableDxa),
+      paraText('1.3 按等级统计 / By Priority', { bold: true, size: 22, color: primaryHex, spacingBefore: 140, spacingAfter: 70, keepNext: true }),
+      buildStatTable('等级 / Priority', dataset.stats.byPriority, primaryHex, usableDxa)
     );
 
     for (const bd of dataset.stats.customBreakdowns) {
       docChildren.push(
-        paraText(bd.title, { bold: true, size: 22, color: primaryHex, spacingBefore: 140, spacingAfter: 70 }),
-        buildStatTable(bd.label, bd.buckets, primaryHex)
+        paraText(bd.title, { bold: true, size: 22, color: primaryHex, spacingBefore: 140, spacingAfter: 70, keepNext: true }),
+        buildStatTable(bd.label, bd.buckets, primaryHex, usableDxa)
       );
     }
   }
@@ -421,6 +506,7 @@ export async function generateLayoutWordReport(
   docChildren.push(
     new Paragraph({
       heading: HeadingLevel.HEADING_1,
+      keepNext: true,
       children: [
         ...(needsInitialBreak ? [new PageBreak()] : []),
         runText(`${sectionNum}. 问题明细与图文记录 / Issue Details & Photos`, { bold: true, size: 28, color: primaryHex }),
@@ -433,19 +519,22 @@ export async function generateLayoutWordReport(
   for (const group of dataset.groups) {
     docChildren.push(
       new Table({
-        width: { size: 100, type: WidthType.PERCENTAGE },
+        layout: TableLayoutType.FIXED,
+        columnWidths: [usableDxa],
+        width: { size: usableDxa, type: WidthType.DXA },
         rows: [
           new TableRow({
+            cantSplit: true,
             children: [
               simpleCell(
                 `分组 / Group: ${group.name}   (共 ${group.total} 项 | Open: ${group.openCount} | Closed: ${group.closedCount} | 关闭率: ${group.closureRate})`,
-                { bg: primaryHex, color: 'FFFFFF', bold: true, size: 20 }
+                { bg: primaryHex, color: 'FFFFFF', bold: true, size: 20, widthDxa: usableDxa, keepNext: true }
               ),
             ],
           }),
         ],
       }),
-      paraText('', { spacingAfter: 60 })
+      paraText('', { spacingAfter: 60, keepNext: true })
     );
 
     for (const item of group.items) {
@@ -460,15 +549,20 @@ export async function generateLayoutWordReport(
           : '';
         docChildren.push(
           new Table({
-            width: { size: 100, type: WidthType.PERCENTAGE },
+            layout: TableLayoutType.FIXED,
+            columnWidths: [usableDxa],
+            width: { size: usableDxa, type: WidthType.DXA },
             rows: [
               new TableRow({
+                cantSplit: true,
                 children: [
                   simpleCell(`#${item.id}  ${item.subject}${badgeText}`, {
                     bg: SUB_HEADER,
                     color: primaryHex,
                     bold: true,
                     size: 20,
+                    widthDxa: usableDxa,
+                    keepNext: true,
                   }),
                 ],
               }),
@@ -479,15 +573,19 @@ export async function generateLayoutWordReport(
 
       for (const row of layout.cardRows) {
         if (row.blocks.length === 0) continue;
-        const totalSpan = row.blocks.reduce((sum, b) => sum + Math.max(1, b.colSpan || 1), 0);
-        const cells = row.blocks.map((b) => {
-          const pct = Math.max(8, Math.round((Math.max(1, b.colSpan || 1) / totalSpan) * 100));
-          return buildBlockCell(item, b, pct, usableWidthPx);
-        });
+        const colWidths = computeDxaColumnWidths(
+          row.blocks.map((b) => Math.max(1, b.colSpan || 1)),
+          usableDxa
+        );
+        const cells = row.blocks.map((b, idx) =>
+          buildBlockCell(item, b, colWidths[idx], usableDxa, usableWidthPx)
+        );
         docChildren.push(
           new Table({
-            width: { size: 100, type: WidthType.PERCENTAGE },
-            rows: [new TableRow({ children: cells })],
+            layout: TableLayoutType.FIXED,
+            columnWidths: colWidths,
+            width: { size: usableDxa, type: WidthType.DXA },
+            rows: [new TableRow({ cantSplit: true, children: cells })],
           })
         );
       }
@@ -500,7 +598,7 @@ export async function generateLayoutWordReport(
     styles: {
       default: {
         document: {
-          run: { font: 'Microsoft YaHei', size: 19, color: '1E293B' },
+          run: { font: WORD_FONT, size: 19, color: '1E293B' },
         },
       },
     },
@@ -536,9 +634,9 @@ export async function generateLayoutWordReport(
                 alignment: AlignmentType.CENTER,
                 children: [
                   runText(`Generated on ${dataset.generatedDate}   |   Page `, { size: 16, color: '64748B' }),
-                  new TextRun({ children: [PageNumber.CURRENT], size: 16, color: '64748B', font: 'Microsoft YaHei' }),
+                  new TextRun({ children: [PageNumber.CURRENT], size: 16, color: '64748B', font: WORD_FONT }),
                   runText(' / ', { size: 16, color: '64748B' }),
-                  new TextRun({ children: [PageNumber.TOTAL_PAGES], size: 16, color: '64748B', font: 'Microsoft YaHei' }),
+                  new TextRun({ children: [PageNumber.TOTAL_PAGES], size: 16, color: '64748B', font: WORD_FONT }),
                 ],
               }),
             ],

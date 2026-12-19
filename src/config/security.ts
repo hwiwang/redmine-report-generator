@@ -1,5 +1,11 @@
+import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
 import net from 'node:net';
 import { HttpError } from '../redmine/auth.js';
+
+export type DnsLookupFn = (
+  hostname: string
+) => Promise<Array<{ address: string; family: number }>>;
 
 function matchHostRule(rule: string, hostname: string, hostWithPort: string): boolean {
   const cleanRule = rule.trim().toLowerCase();
@@ -26,7 +32,7 @@ function matchHostRule(rule: string, hostname: string, hostWithPort: string): bo
   return cleanHostname === cleanRule;
 }
 
-function isPrivateOrLoopbackHost(hostname: string): boolean {
+export function isPrivateOrLoopbackHost(hostname: string): boolean {
   const clean = hostname.replace(/^\[|\]$/g, '').toLowerCase();
   if (!clean) return true;
 
@@ -58,6 +64,23 @@ function isPrivateOrLoopbackHost(hostname: string): boolean {
   return false;
 }
 
+function getAllowRuleMatch(parsed: URL, env: NodeJS.ProcessEnv): {
+  allowRules: string[];
+  hasWildcardAll: boolean;
+  explicitlyAllowed: boolean;
+} {
+  const allowRules = (env.ALLOWED_REDMINE_HOSTS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const hasWildcardAll = allowRules.includes('*');
+  const explicitRules = allowRules.filter((r) => r !== '*');
+  const explicitlyAllowed = explicitRules.some((rule) =>
+    matchHostRule(rule, parsed.hostname, parsed.host)
+  );
+  return { allowRules, hasWildcardAll, explicitlyAllowed };
+}
+
 export function validateRedmineTargetUrl(
   rawUrl: string,
   env: NodeJS.ProcessEnv = process.env
@@ -82,16 +105,7 @@ export function validateRedmineTargetUrl(
     throw new HttpError(400, 'Redmine URL 中不允许直接嵌入用户名或密码，请通过下方登录表单填写。');
   }
 
-  const allowRules = (env.ALLOWED_REDMINE_HOSTS || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  const hasWildcardAll = allowRules.includes('*');
-  const explicitRules = allowRules.filter((r) => r !== '*');
-  const explicitlyAllowed = explicitRules.some((rule) =>
-    matchHostRule(rule, parsed.hostname, parsed.host)
-  );
+  const { allowRules, hasWildcardAll, explicitlyAllowed } = getAllowRuleMatch(parsed, env);
 
   if (allowRules.length > 0 && !hasWildcardAll && !explicitlyAllowed) {
     throw new HttpError(
@@ -109,6 +123,63 @@ export function validateRedmineTargetUrl(
   }
 
   return trimmed.replace(/\/+$/, '');
+}
+
+/**
+ * Resolves DNS for a validated URL and rejects private/loopback/metadata IP targets
+ * when BLOCK_PRIVATE_NETWORKS=true (defending against DNS Rebinding / nip.io style SSRF).
+ */
+export async function assertSafeResolvedHost(
+  rawUrl: string,
+  env: NodeJS.ProcessEnv = process.env,
+  lookupFn: DnsLookupFn = (h) => dns.lookup(h, { all: true })
+): Promise<string> {
+  const normalized = validateRedmineTargetUrl(rawUrl, env);
+  const blockPrivate = String(env.BLOCK_PRIVATE_NETWORKS || '').trim().toLowerCase() === 'true';
+  if (!blockPrivate) return normalized;
+
+  const parsed = new URL(normalized);
+  const { explicitlyAllowed } = getAllowRuleMatch(parsed, env);
+  if (explicitlyAllowed) return normalized;
+
+  const cleanHost = parsed.hostname.replace(/^\[|\]$/g, '');
+  if (net.isIP(cleanHost) !== 0) {
+    // Literal IP was already verified by validateRedmineTargetUrl
+    return normalized;
+  }
+
+  let records: Array<{ address: string; family: number }>;
+  try {
+    records = await lookupFn(cleanHost);
+  } catch {
+    throw new HttpError(400, `无法解析 Redmine 主机域名 "${cleanHost}"，请检查地址是否正确。`);
+  }
+
+  if (!records || records.length === 0) {
+    throw new HttpError(400, `无法解析 Redmine 主机域名 "${cleanHost}"。`);
+  }
+
+  for (const rec of records) {
+    if (isPrivateOrLoopbackHost(rec.address)) {
+      throw new HttpError(
+        403,
+        `目标域名 "${cleanHost}" 解析到受限的内网或本机地址，已拒绝连接（BLOCK_PRIVATE_NETWORKS 已启用）。`
+      );
+    }
+  }
+
+  return normalized;
+}
+
+export function safeEqualString(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) {
+    // Compare against self to keep execution time consistent
+    crypto.timingSafeEqual(bufA, bufA);
+    return false;
+  }
+  return crypto.timingSafeEqual(bufA, bufB);
 }
 
 export function parseCorsAllowedOrigins(raw = process.env.CORS_ALLOWED_ORIGINS): string[] {

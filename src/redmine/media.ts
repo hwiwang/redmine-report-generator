@@ -8,6 +8,12 @@ sharp.cache(false);
 sharp.concurrency(2);
 import { RedmineClient } from './client.js';
 import {
+  cleanupMediaCache,
+  MediaCacheCleanupOptions,
+  MediaCacheCleanupResult,
+  touchCacheEntry,
+} from './media-cache.js';
+import {
   NonImageAttachment,
   ProcessedImage,
   ProcessedImageVariant,
@@ -15,6 +21,16 @@ import {
   RedmineCustomFieldDef,
   RedmineIssue,
 } from './types.js';
+
+export {
+  cleanupMediaCache,
+  getMediaCacheCleanupConfigFromEnv,
+  startMediaCacheCleanupScheduler,
+  type MediaCacheCleanupOptions,
+  type MediaCacheCleanupResult,
+  type MediaCacheSchedulerHandle,
+  type MediaCacheSchedulerOptions,
+} from './media-cache.js';
 
 const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.tif', '.tiff']);
 
@@ -24,9 +40,29 @@ export interface IssueMediaResult {
   nonImageAttachments: NonImageAttachment[];
 }
 
+export interface MediaLoadOptions {
+  /** Whether to load the thumb JPEG buffer into memory (needed by Excel). Defaults to true. */
+  loadThumbBuffer?: boolean;
+  /** Whether to load the medium JPEG buffer into memory (needed by Word). Defaults to true. */
+  loadMediumBuffer?: boolean;
+}
+
 interface CachedVariantMeta {
   width: number;
   height: number;
+}
+
+interface DiskCachedAttachment {
+  meta: RedmineAttachment;
+  isImage: boolean;
+  thumbPath: string;
+  thumbMeta: CachedVariantMeta;
+  mediumV2Path: string;
+  mediumMeta: CachedVariantMeta;
+  mediumFileUri: string;
+  /** Populated only when freshly generated in this call; avoided on subsequent cache hits */
+  freshThumbBuf?: Buffer;
+  freshMediumBuf?: Buffer;
 }
 
 export function isImageAttachment(att: Pick<RedmineAttachment, 'filename' | 'content_type'>): boolean {
@@ -56,16 +92,16 @@ export class MediaService {
   private readonly client: RedmineClient;
   private readonly cacheDir: string;
   public readonly instanceKey: string;
-  private readonly inFlight = new Map<number, Promise<{
-    meta: RedmineAttachment;
-    thumb: ProcessedImageVariant;
-    medium: ProcessedImageVariant;
-  }>>();
+  private readonly inFlight = new Map<number, Promise<DiskCachedAttachment>>();
 
   constructor(client: RedmineClient, cacheDir: string) {
     this.client = client;
     this.cacheDir = cacheDir;
     this.instanceKey = computeInstanceCacheKey(client.baseUrl);
+  }
+
+  public cleanupCache(options?: MediaCacheCleanupOptions): Promise<MediaCacheCleanupResult> {
+    return cleanupMediaCache(this.cacheDir, options);
   }
 
   public isAttachmentCustomField(cfId: number, cfName: string, defs: RedmineCustomFieldDef[]): boolean {
@@ -80,7 +116,8 @@ export class MediaService {
     issues: RedmineIssue[],
     customFieldDefs: RedmineCustomFieldDef[],
     concurrency = 4,
-    onProgress?: (completed: number, total: number) => void
+    onProgress?: (completed: number, total: number) => void,
+    loadOptions?: MediaLoadOptions
   ): Promise<Map<number, IssueMediaResult>> {
     const resultMap = new Map<number, IssueMediaResult>();
     if (issues.length === 0) return resultMap;
@@ -92,7 +129,7 @@ export class MediaService {
       while (index < issues.length) {
         const i = index++;
         const issue = issues[i];
-        const media = await this.processSingleIssue(issue, customFieldDefs);
+        const media = await this.processSingleIssue(issue, customFieldDefs, loadOptions);
         resultMap.set(issue.id, media);
         completed++;
         onProgress?.(completed, issues.length);
@@ -106,10 +143,11 @@ export class MediaService {
 
   public async processSingleIssue(
     issue: RedmineIssue,
-    customFieldDefs: RedmineCustomFieldDef[]
+    customFieldDefs: RedmineCustomFieldDef[],
+    loadOptions?: MediaLoadOptions
   ): Promise<IssueMediaResult> {
     return this.collectIssueMedia(issue, customFieldDefs, (attId, fieldLabel, slotKey, knownMeta) =>
-      this.safeLoadProcessedImage(attId, fieldLabel, slotKey, knownMeta)
+      this.safeLoadProcessedImage(attId, fieldLabel, slotKey, knownMeta, loadOptions)
     );
   }
 
@@ -199,7 +237,10 @@ export class MediaService {
     variant: 'thumb' | 'medium' = 'medium'
   ): Promise<{ buffer: Buffer; filename: string; contentType: string }> {
     try {
-      const loaded = await this.getOrBuildAttachmentVariants(attachmentId);
+      const loaded = await this.getOrBuildAttachmentVariants(attachmentId, undefined, {
+        loadThumbBuffer: variant === 'thumb',
+        loadMediumBuffer: variant === 'medium',
+      });
       const chosen = variant === 'thumb' ? loaded.thumb : loaded.medium;
       if (chosen.buffer.length === 0) {
         const placeholder = await buildPlaceholderImage(attachmentId, 'Not an image');
@@ -306,10 +347,11 @@ export class MediaService {
     attachmentId: number,
     fieldLabel: string,
     slotKey: string,
-    knownMeta?: RedmineAttachment
+    knownMeta?: RedmineAttachment,
+    loadOptions?: MediaLoadOptions
   ): Promise<{ image?: ProcessedImage; nonImage?: NonImageAttachment }> {
     try {
-      const loaded = await this.getOrBuildAttachmentVariants(attachmentId, knownMeta);
+      const loaded = await this.getOrBuildAttachmentVariants(attachmentId, knownMeta, loadOptions);
       if (!isImageAttachment(loaded.meta)) {
         return {
           nonImage: {
@@ -350,23 +392,81 @@ export class MediaService {
     }
   }
 
-  private getOrBuildAttachmentVariants(attachmentId: number, knownMeta?: RedmineAttachment) {
+  private async getOrBuildAttachmentVariants(
+    attachmentId: number,
+    knownMeta?: RedmineAttachment,
+    loadOptions?: MediaLoadOptions
+  ): Promise<{
+    meta: RedmineAttachment;
+    thumb: ProcessedImageVariant;
+    medium: ProcessedImageVariant;
+  }> {
+    const diskEntry = await this.ensureDiskCachedVariants(attachmentId, knownMeta);
+    if (!diskEntry.isImage) {
+      const emptyVariant: ProcessedImageVariant = {
+        buffer: Buffer.alloc(0),
+        width: 0,
+        height: 0,
+        dataUri: '',
+      };
+      return { meta: diskEntry.meta, thumb: emptyVariant, medium: emptyVariant };
+    }
+
+    const wantThumb = loadOptions?.loadThumbBuffer !== false;
+    const wantMedium = loadOptions?.loadMediumBuffer !== false;
+
+    const [thumbBuf, mediumBuf] = await Promise.all([
+      wantThumb
+        ? diskEntry.freshThumbBuf ?? (await readFileIfExists(diskEntry.thumbPath)) ?? Buffer.alloc(0)
+        : Promise.resolve(Buffer.alloc(0)),
+      wantMedium
+        ? diskEntry.freshMediumBuf ?? (await readFileIfExists(diskEntry.mediumV2Path)) ?? Buffer.alloc(0)
+        : Promise.resolve(Buffer.alloc(0)),
+    ]);
+
+    return {
+      meta: diskEntry.meta,
+      thumb: {
+        buffer: thumbBuf,
+        width: diskEntry.thumbMeta.width,
+        height: diskEntry.thumbMeta.height,
+        dataUri: '',
+      },
+      medium: {
+        buffer: mediumBuf,
+        width: diskEntry.mediumMeta.width,
+        height: diskEntry.mediumMeta.height,
+        dataUri: diskEntry.mediumFileUri,
+      },
+    };
+  }
+
+  private ensureDiskCachedVariants(
+    attachmentId: number,
+    knownMeta?: RedmineAttachment
+  ): Promise<DiskCachedAttachment> {
     const existing = this.inFlight.get(attachmentId);
     if (existing) return existing;
 
-    const promise = this.loadOrCreateCachedVariants(attachmentId, knownMeta).finally(() => {
+    const promise = this.loadOrCreateDiskCache(attachmentId, knownMeta).finally(() => {
       this.inFlight.delete(attachmentId);
     });
     this.inFlight.set(attachmentId, promise);
     return promise;
   }
 
-  private async loadOrCreateCachedVariants(attachmentId: number, knownMeta?: RedmineAttachment) {
+  private async loadOrCreateDiskCache(
+    attachmentId: number,
+    knownMeta?: RedmineAttachment
+  ): Promise<DiskCachedAttachment> {
     const attDir = path.join(this.cacheDir, this.instanceKey, 'attachments', String(attachmentId));
     const metaPath = path.join(attDir, 'meta.json');
     const thumbPath = path.join(attDir, 'thumb.jpg');
     const thumbMetaPath = path.join(attDir, 'thumb.meta.json');
     const legacyMediumPath = path.join(attDir, 'medium.jpg');
+    const mediumV2Path = path.join(attDir, 'medium_800.jpg');
+    const mediumV2MetaPath = path.join(attDir, 'medium_800.meta.json');
+    const mediumFileUri = pathToFileURL(mediumV2Path).href;
 
     const cachedMeta = await readJsonIfExists<RedmineAttachment>(metaPath);
     const meta = cachedMeta ?? knownMeta ?? (await this.client.getAttachmentMeta(attachmentId));
@@ -374,41 +474,34 @@ export class MediaService {
     if (!isImageAttachment(meta)) {
       await fs.mkdir(attDir, { recursive: true });
       await fs.writeFile(metaPath, JSON.stringify(meta, null, 2), 'utf8');
-      const emptyVariant: ProcessedImageVariant = {
-        buffer: Buffer.alloc(0),
-        width: 0,
-        height: 0,
-        dataUri: '',
+      return {
+        meta,
+        isImage: false,
+        thumbPath,
+        thumbMeta: { width: 0, height: 0 },
+        mediumV2Path,
+        mediumMeta: { width: 0, height: 0 },
+        mediumFileUri: '',
       };
-      return { meta, thumb: emptyVariant, medium: emptyVariant };
     }
 
-    const mediumV2Path = path.join(attDir, 'medium_800.jpg');
-    const mediumV2MetaPath = path.join(attDir, 'medium_800.meta.json');
-    const mediumFileUri = pathToFileURL(mediumV2Path).href;
-
-    const [thumbBuf, thumbMeta, mediumBuf, mediumMeta] = await Promise.all([
-      readFileIfExists(thumbPath),
+    const [thumbExists, thumbMeta, mediumExists, mediumMeta] = await Promise.all([
+      fileExists(thumbPath),
       readJsonIfExists<CachedVariantMeta>(thumbMetaPath),
-      readFileIfExists(mediumV2Path),
+      fileExists(mediumV2Path),
       readJsonIfExists<CachedVariantMeta>(mediumV2MetaPath),
     ]);
 
-    if (thumbBuf && thumbMeta && mediumBuf && mediumMeta) {
+    if (thumbExists && thumbMeta && mediumExists && mediumMeta) {
+      touchCacheEntry(metaPath);
       return {
         meta,
-        thumb: {
-          buffer: thumbBuf,
-          width: thumbMeta.width,
-          height: thumbMeta.height,
-          dataUri: '',
-        },
-        medium: {
-          buffer: mediumBuf,
-          width: mediumMeta.width,
-          height: mediumMeta.height,
-          dataUri: mediumFileUri,
-        },
+        isImage: true,
+        thumbPath,
+        thumbMeta,
+        mediumV2Path,
+        mediumMeta,
+        mediumFileUri,
       };
     }
 
@@ -442,11 +535,14 @@ export class MediaService {
 
     return {
       meta,
-      thumb,
-      medium: {
-        ...medium,
-        dataUri: mediumFileUri,
-      },
+      isImage: true,
+      thumbPath,
+      thumbMeta: { width: thumb.width, height: thumb.height },
+      mediumV2Path,
+      mediumMeta: { width: medium.width, height: medium.height },
+      mediumFileUri,
+      freshThumbBuf: thumb.buffer,
+      freshMediumBuf: medium.buffer,
     };
   }
 }
@@ -486,6 +582,15 @@ async function buildPlaceholderImage(attachmentId: number, errMessage: string): 
     <text x="50%" y="58%" dominant-baseline="middle" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#94a3b8">${safeMsg}</text>
   </svg>`;
   return resizeToJpeg(Buffer.from(svg), 360, 220, 80);
+}
+
+async function fileExists(filePath: string): Promise<boolean> {
+  try {
+    await fs.access(filePath);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function readFileIfExists(filePath: string): Promise<Buffer | null> {

@@ -138,16 +138,24 @@ server {
 }
 ```
 
-### 3. 安全环境变量说明
+### 3. 安全、性能与缓存环境变量说明
 
-| 变量 | 默认值 | 说明 |
-| :--- | :--- | :--- |
-| `ALLOWED_REDMINE_HOSTS` | *(空)* | 允许接入的 Redmine 主机白名单（支持逗号分隔、`host:port`、`*.domain.com`、`*`）。**公网挂载务必显式配置**以防 SSRF。 |
-| `BLOCK_PRIVATE_NETWORKS` | `false` (`docker-compose` 默认 `true`) | 拦截未显式列入白名单的内网、回环及云元数据 IP（如 `127.0.0.1`、`169.254.169.254`）。 |
-| `ALLOWED_MANAGER_ROLES` | `Manager` | 跨站点按角色名称匹配的允许角色列表（逗号分隔，不依赖各站点固定 role ID；Redmine `admin` 自动放行）。 |
-| `CORS_ALLOWED_ORIGINS` | *(空)* | 跨源白名单；留空表示仅允许同源访问。 |
-| `SESSION_TTL_HOURS` | `8` | 服务端内存会话空闲超时时间（小时）。 |
-| `FORCE_SECURE_COOKIE` | `false` (`docker-compose` 默认 `true`) | 强制在 `rrs_session` Cookie 上添加 `Secure` 属性（HTTPS 反代下建议开启）。 |
+| 分类 | 变量 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| **安全加固** | `ALLOWED_REDMINE_HOSTS` | *(空)* | 允许接入的 Redmine 主机白名单（支持逗号分隔、`host:port`、`*.domain.com`、`*`）。**公网挂载务必显式配置**以防 SSRF。 |
+| | `BLOCK_PRIVATE_NETWORKS` | `false` (`docker-compose` 默认 `true`) | 拦截未显式列入白名单的内网、回环及云元数据 IP（含 DNS 解析校验防 DNS Rebinding 与 3xx 重定向校验）。 |
+| | `ALLOWED_MANAGER_ROLES` | `Manager` | 跨站点按角色名称匹配的允许角色列表（逗号分隔，不依赖各站点固定 role ID；Redmine `admin` 自动放行）。 |
+| | `CORS_ALLOWED_ORIGINS` | *(空)* | 跨源白名单；留空表示仅允许同源访问。 |
+| | `SESSION_TTL_HOURS` / `MAX_SESSIONS` | `8` / `1000` | 服务端内存会话空闲超时时间（小时）与最大活跃会话上限（超限自动 LRU 淘汰）。 |
+| | `FORCE_SECURE_COOKIE` | `false` (`docker-compose` 默认 `true`) | 强制在 `rrs_session` Cookie 上添加 `Secure` 属性（HTTPS 反代下建议开启）。 |
+| | `ALLOW_HEADER_AUTH` / `PLUGIN_SHARED_SECRET` | `true` (`docker-compose` 默认 `false`) / *(空)* | 控制是否允许 `X-Redmine-*` Header 透传鉴权；内网联动 Redmine 插件时开启并配置共享密钥（校验 `X-Plugin-Secret`）。 |
+| | `AUTH_RATE_LIMIT_MAX` / `AUTH_RATE_LIMIT_WINDOW_MS` | `20` / `60000` | 单 IP 登录与连接测试接口的滑动窗口限流（`0` 表示禁用）。 |
+| **缓存与网络** | `REDMINE_FETCH_TIMEOUT_MS` / `DOWNLOAD_TIMEOUT_MS` | `20000` / `60000` | Redmine JSON 接口与二进制附件下载超时（毫秒）。 |
+| | `REDMINE_FETCH_MAX_RETRIES` | `2` | 瞬时网络错误与 429/5xx 指数退避最大重试次数。 |
+| | `METADATA_CACHE_TTL_MS` | `300000` | 会话级元数据缓存 TTL（毫秒，`0` 表示禁用）。 |
+| | `MEDIA_CACHE_TTL_DAYS` / `MAX_MB` / `CLEANUP_INTERVAL_MINUTES` | `14` / `1024` / `60` | 图片磁盘缓存按过期天数与最大容量（LRU）自动清理策略（`0` 禁用对应项）。 |
+| **并发与 PDF** | `PDF_BROWSER_IDLE_MS` / `MAX_USES` / `MAX_CONCURRENT_PAGES` | `120000` / `50` / `2` | 共享 Chromium 空闲自动关闭、周期重启阈值与最大并发渲染页数。 |
+| | `REPORT_MAX_CONCURRENCY` / `REPORT_MAX_QUEUE` | `2` / `20` | 报告导出最大并发执行数与最大排队数（队列满返回 `HTTP 429`）；监控指标位于需鉴权的 `GET /api/system/stats`。 |
 
 ---
 

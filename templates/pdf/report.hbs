@@ -5,7 +5,7 @@
   <title>{{titleZh}} / {{titleEn}}</title>
   <style>{{{inlineCss}}}</style>
 </head>
-<body>
+<body{{#if isLandscape}} class="orientation-landscape"{{/if}}>
   {{#if previewBanner}}
   <div class="preview-notice-banner">{{previewBanner}}</div>
   {{/if}}

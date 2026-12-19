@@ -5,13 +5,37 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import Handlebars from 'handlebars';
-import puppeteer from 'puppeteer-core';
 import { readAssetText } from '../config/runtime-paths.js';
 import { CustomFieldDisplayItem, ReportDataset, ReportOptions } from '../redmine/types.js';
 import { renderLayoutHtml } from './layout-html.js';
+import {
+  closeSharedPdfBrowser,
+  getPdfBrowserStats,
+  withPdfPage,
+} from './pdf-browser.js';
+
+export { closeSharedPdfBrowser, getPdfBrowserStats };
 
 const DEFAULT_HBS_PATH = path.resolve(process.cwd(), 'templates', 'pdf', 'report.hbs');
 const DEFAULT_CSS_PATH = path.resolve(process.cwd(), 'templates', 'pdf', 'report.css');
+const PDF_HEADER_FOOTER_FONT =
+  "'Microsoft YaHei','PingFang SC','Noto Sans CJK SC','WenQuanYi Micro Hei',Arial,sans-serif";
+
+let cachedDefaultCompiledHbs: HandlebarsTemplateDelegate | null = null;
+let cachedDefaultCssSrc: string | null = null;
+
+async function getDefaultCompiledHbs(): Promise<HandlebarsTemplateDelegate> {
+  if (cachedDefaultCompiledHbs) return cachedDefaultCompiledHbs;
+  const hbsSrc = await readAssetText('templates/pdf/report.hbs');
+  cachedDefaultCompiledHbs = Handlebars.compile(hbsSrc);
+  return cachedDefaultCompiledHbs;
+}
+
+async function getDefaultCssSrc(): Promise<string> {
+  if (cachedDefaultCssSrc !== null) return cachedDefaultCssSrc;
+  cachedDefaultCssSrc = await readAssetText('templates/pdf/report.css');
+  return cachedDefaultCssSrc;
+}
 
 function registerHelpers() {
   if (!Handlebars.helpers.orDash) {
@@ -65,17 +89,28 @@ export async function renderReportHtml(
   dataset: ReportDataset,
   hbsPath = DEFAULT_HBS_PATH,
   cssPath = DEFAULT_CSS_PATH,
-  extraContext?: { previewBanner?: string }
+  extraContext?: { previewBanner?: string; orientation?: 'portrait' | 'landscape' }
 ): Promise<string> {
   if (dataset.templateLayout) {
     return renderLayoutHtml(dataset, dataset.templateLayout, extraContext, cssPath);
   }
 
   registerHelpers();
-  const [hbsSrc, cssSrc] = await Promise.all([
-    hbsPath === DEFAULT_HBS_PATH ? readAssetText('templates/pdf/report.hbs') : fs.readFile(hbsPath, 'utf8'),
-    cssPath === DEFAULT_CSS_PATH ? readAssetText('templates/pdf/report.css') : fs.readFile(cssPath, 'utf8'),
+  const [template, cssSrc] = await Promise.all([
+    hbsPath === DEFAULT_HBS_PATH
+      ? getDefaultCompiledHbs()
+      : fs.readFile(hbsPath, 'utf8').then((src) => Handlebars.compile(src)),
+    cssPath === DEFAULT_CSS_PATH ? getDefaultCssSrc() : fs.readFile(cssPath, 'utf8'),
   ]);
+
+  const isLandscape = extraContext?.orientation === 'landscape';
+  const orientationCss = isLandscape
+    ? `\n@page { size: A4 landscape; margin: 15mm 11mm 15mm 11mm; }
+.cover-page { min-height: 172mm; padding: 6px 6px; }
+.cover-hero { margin: 14px 0 12px; padding: 16px 20px; }
+.cover-kpi-grid { margin: 10px 0 12px; }
+.sign-cell { height: 54px; padding: 10px 12px; }`
+    : '';
 
   const enrichedGroups = dataset.groups.map((g) => ({
     ...g,
@@ -87,11 +122,11 @@ export async function renderReportHtml(
     })),
   }));
 
-  const template = Handlebars.compile(hbsSrc);
   return template({
     ...dataset,
     groups: enrichedGroups,
-    inlineCss: cssSrc,
+    inlineCss: `${cssSrc}${orientationCss}`,
+    isLandscape,
     previewBanner: extraContext?.previewBanner,
   });
 }
@@ -110,52 +145,41 @@ export async function generatePdfReport(
   }
 
   const t0 = Date.now();
-  const html = await renderReportHtml(dataset, hbsPath, cssPath);
+  const isLandscape = (dataset.templateLayout?.page.orientation ?? options?.orientation) === 'landscape';
+  const html = await renderReportHtml(dataset, hbsPath, cssPath, {
+    orientation: isLandscape ? 'landscape' : 'portrait',
+  });
   const htmlBytes = Buffer.byteLength(html, 'utf8');
   const tmpHtmlPath = path.join(os.tmpdir(), `redmine-report-${crypto.randomUUID()}.html`);
   await fs.writeFile(tmpHtmlPath, html, 'utf8');
   console.log(
     `[pdf] Rendering ${dataset.issues.length} issues (HTML ${(htmlBytes / (1024 * 1024)).toFixed(2)} MB) via ${executablePath}`
   );
-  const browser = await puppeteer.launch({
-    executablePath,
-    headless: true,
-    protocolTimeout: 300_000,
-    args: [
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
-      '--disable-dev-shm-usage',
-      '--disable-gpu',
-      '--disable-extensions',
-      '--font-render-hinting=none',
-      '--allow-file-access-from-files',
-    ],
-  });
 
   try {
-    const page = await browser.newPage();
-    await page.goto(pathToFileURL(tmpHtmlPath).href, { waitUntil: 'load', timeout: 180_000 });
-    const isLandscape = (dataset.templateLayout?.page.orientation ?? options?.orientation) === 'landscape';
-    const pdfUint8 = await page.pdf({
-      format: 'A4',
-      landscape: isLandscape,
-      printBackground: true,
-      timeout: 180_000,
-      displayHeaderFooter: true,
-      headerTemplate: `<div style="width:100%;font-size:8px;color:#64748b;padding:0 12mm;display:flex;justify-content:space-between;font-family:'Microsoft YaHei',sans-serif;">
+    const pdfUint8 = await withPdfPage(executablePath, async (page) => {
+      await page.goto(pathToFileURL(tmpHtmlPath).href, { waitUntil: 'load', timeout: 180_000 });
+      return page.pdf({
+        format: 'A4',
+        landscape: isLandscape,
+        printBackground: true,
+        timeout: 180_000,
+        displayHeaderFooter: true,
+        headerTemplate: `<div style="width:100%;font-size:8px;color:#64748b;padding:0 11mm;display:flex;justify-content:space-between;font-family:${PDF_HEADER_FOOTER_FONT};">
         <span>${escapeHtml(dataset.companyName)} · ${escapeHtml(dataset.projectTitle)}</span>
         <span>${escapeHtml(dataset.titleEn)}</span>
       </div>`,
-      footerTemplate: `<div style="width:100%;font-size:8px;color:#64748b;padding:0 12mm;display:flex;justify-content:space-between;font-family:'Microsoft YaHei',sans-serif;">
+        footerTemplate: `<div style="width:100%;font-size:8px;color:#64748b;padding:0 11mm;display:flex;justify-content:space-between;font-family:${PDF_HEADER_FOOTER_FONT};">
         <span>Generated: ${escapeHtml(dataset.generatedDate)}</span>
         <span>Page <span class="pageNumber"></span> / <span class="totalPages"></span></span>
       </div>`,
-      margin: {
-        top: '15mm',
-        bottom: '15mm',
-        left: '11mm',
-        right: '11mm',
-      },
+        margin: {
+          top: '15mm',
+          bottom: '15mm',
+          left: '11mm',
+          right: '11mm',
+        },
+      });
     });
     console.log(`[pdf] Completed ${(pdfUint8.length / (1024 * 1024)).toFixed(2)} MB PDF in ${Date.now() - t0}ms`);
     return Buffer.from(pdfUint8);
@@ -163,7 +187,6 @@ export async function generatePdfReport(
     console.error(`[pdf] Failed after ${Date.now() - t0}ms:`, err);
     throw err;
   } finally {
-    await browser.close();
     await fs.rm(tmpHtmlPath, { force: true }).catch(() => {});
   }
 }

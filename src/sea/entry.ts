@@ -69,6 +69,20 @@ async function main(): Promise<void> {
   if (!noOpen) {
     openBrowser(url);
   }
+
+  const { closeSharedPdfBrowser } = await import('../generators/pdf-browser.js');
+  const gracefulShutdown = (signal: string) => {
+    console.log(`\n[sea] 收到退出信号 (${signal})，正在释放资源...`);
+    server.close(() => {
+      void closeSharedPdfBrowser().finally(() => process.exit(0));
+    });
+    const forceTimer = setTimeout(() => {
+      void closeSharedPdfBrowser().finally(() => process.exit(0));
+    }, 5000);
+    forceTimer.unref?.();
+  };
+  process.once('SIGINT', () => gracefulShutdown('SIGINT'));
+  process.once('SIGTERM', () => gracefulShutdown('SIGTERM'));
 }
 
 main().catch((err) => {

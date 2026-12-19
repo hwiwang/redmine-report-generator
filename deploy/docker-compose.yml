@@ -2,26 +2,49 @@ services:
   report-engine:
     image: ${REPORT_ENGINE_IMAGE:-ghcr.io/hwiwang/redmine-report-generator:latest}
     container_name: redmine-report-engine
+    init: true
     restart: unless-stopped
     ports:
-      - "3100:3100"
+      - "127.0.0.1:3100:3100"
     environment:
+      - NODE_ENV=production
       - PORT=3100
       - CHROME_PATH=/usr/bin/chromium
       - COMPANY_NAME=${COMPANY_NAME:-Engineering Co.}
       - PROJECT_TITLE=${PROJECT_TITLE:-Redmine Engineering Report}
+      # === 公网安全与权限配置 ===
       # 允许连接的 Redmine 目标主机白名单（逗号分隔，支持 *.domain.com 与 host:port；建议公网部署始终显式填写）
       - ALLOWED_REDMINE_HOSTS=${ALLOWED_REDMINE_HOSTS:-redmine.example.com}
-      # 开启后拦截未在白名单内的内网、本机与云元数据 IP (SSRF 防护)
+      # 开启后拦截未在白名单内的内网、本机与云元数据 IP（含 DNS 解析校验防 DNS Rebinding）
       - BLOCK_PRIVATE_NETWORKS=${BLOCK_PRIVATE_NETWORKS:-true}
       # 允许登录 Web 报表的 Redmine 项目角色名（跨站点按角色名称匹配，不依赖固定 role ID；admin 自动放行）
       - ALLOWED_MANAGER_ROLES=${ALLOWED_MANAGER_ROLES:-Manager}
       # 允许跨源访问的 Origin 白名单（逗号分隔；默认留空仅允许同源访问）
       - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-}
-      # 会话空闲过期时间（小时）
+      # 会话空闲过期时间（小时）与最大活跃会话数
       - SESSION_TTL_HOURS=${SESSION_TTL_HOURS:-8}
+      - MAX_SESSIONS=${MAX_SESSIONS:-1000}
       # 部署在 HTTPS 反向代理后时保持 true，确保会话 Cookie 带 Secure 属性
       - FORCE_SECURE_COOKIE=${FORCE_SECURE_COOKIE:-true}
+      # 公网部署默认关闭 Header 透传鉴权（仅内网 Redmine 插件联动时设为 true 并配置 PLUGIN_SHARED_SECRET）
+      - ALLOW_HEADER_AUTH=${ALLOW_HEADER_AUTH:-false}
+      - PLUGIN_SHARED_SECRET=${PLUGIN_SHARED_SECRET:-}
+      # 登录与测试接口限流（单 IP 每窗口最大次数 / 窗口毫秒，0 表示禁用）
+      - AUTH_RATE_LIMIT_MAX=${AUTH_RATE_LIMIT_MAX:-20}
+      - AUTH_RATE_LIMIT_WINDOW_MS=${AUTH_RATE_LIMIT_WINDOW_MS:-60000}
+      # === 性能、缓存与并发控制（可选） ===
+      - REDMINE_FETCH_TIMEOUT_MS=${REDMINE_FETCH_TIMEOUT_MS:-20000}
+      - REDMINE_DOWNLOAD_TIMEOUT_MS=${REDMINE_DOWNLOAD_TIMEOUT_MS:-60000}
+      - REDMINE_FETCH_MAX_RETRIES=${REDMINE_FETCH_MAX_RETRIES:-2}
+      - METADATA_CACHE_TTL_MS=${METADATA_CACHE_TTL_MS:-300000}
+      - MEDIA_CACHE_TTL_DAYS=${MEDIA_CACHE_TTL_DAYS:-14}
+      - MEDIA_CACHE_MAX_MB=${MEDIA_CACHE_MAX_MB:-1024}
+      - MEDIA_CACHE_CLEANUP_INTERVAL_MINUTES=${MEDIA_CACHE_CLEANUP_INTERVAL_MINUTES:-60}
+      - PDF_BROWSER_IDLE_MS=${PDF_BROWSER_IDLE_MS:-120000}
+      - PDF_BROWSER_MAX_USES=${PDF_BROWSER_MAX_USES:-50}
+      - PDF_MAX_CONCURRENT_PAGES=${PDF_MAX_CONCURRENT_PAGES:-2}
+      - REPORT_MAX_CONCURRENCY=${REPORT_MAX_CONCURRENCY:-2}
+      - REPORT_MAX_QUEUE=${REPORT_MAX_QUEUE:-20}
     volumes:
       - ./.cache:/app/.cache
       - ./templates:/app/templates

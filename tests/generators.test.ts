@@ -8,7 +8,13 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateDefaultWordTemplate } from '../scripts/generate-word-template.js';
 import { generateExcelReport } from '../src/generators/excel.js';
-import { findBrowserExecutable, generatePdfReport, renderReportHtml } from '../src/generators/pdf.js';
+import {
+  closeSharedPdfBrowser,
+  findBrowserExecutable,
+  generatePdfReport,
+  getPdfBrowserStats,
+  renderReportHtml,
+} from '../src/generators/pdf.js';
 import { generateWordReport } from '../src/generators/word.js';
 import { IssueMediaResult, resizeToJpeg } from '../src/redmine/media.js';
 import { buildReportDataset } from '../src/redmine/normalizer.js';
@@ -24,6 +30,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await closeSharedPdfBrowser();
   if (tmpDir) {
     await fs.rm(tmpDir, { recursive: true, force: true });
   }

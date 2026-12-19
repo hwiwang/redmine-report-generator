@@ -11,6 +11,12 @@
 </p>
 
 <p>
+  <label for="settings_plugin_shared_secret">插件共享密钥（可选）</label>
+  <%= password_field_tag 'settings[plugin_shared_secret]', @settings['plugin_shared_secret'], size: 55, autocomplete: 'off', placeholder: '与报告引擎 PLUGIN_SHARED_SECRET 一致' %>
+  <em class="info">若报告引擎配置了 <code>PLUGIN_SHARED_SECRET</code>，请在此填入相同密钥（通过 <code>X-Plugin-Secret</code> 请求头透传）。同时请确保报告引擎开启 <code>ALLOW_HEADER_AUTH=true</code>。</em>
+</p>
+
+<p>
   <label for="settings_default_excel_template">默认 Excel 模板</label>
   <%= select_tag 'settings[default_excel_template]', options_for_select([
     ['“三查四定”问题汇总表 (17列)', 'sancha-siding'],

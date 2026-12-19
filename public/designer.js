@@ -315,22 +315,22 @@
 
     const groups = [
       {
-        title: '标准字段 / Standard',
+        title: '标准字段',
         items: STANDARD_FIELDS.map((f) => ({ kind: 'field', fieldKey: f.key, label: f.label, colSpan: f.defaultSpan })),
       },
       {
-        title: '自定义属性 / Custom Fields',
+        title: '自定义属性',
         items: nonAttCfs.map((cf) => ({ kind: 'field', fieldKey: `cf_${cf.id}`, label: cf.name, colSpan: 4 })),
       },
       {
-        title: '图片槽位 / Photo Slots',
+        title: '图片槽位',
         items: [
           ...attCfs.map((cf) => ({ kind: 'image', fieldKey: `cf_${cf.id}`, label: cf.name, colSpan: 6, imageHeightPx: 190 })),
           { kind: 'image', fieldKey: '__attachments', label: '其他附件图 / Attachments', colSpan: 12, imageHeightPx: 190 },
         ],
       },
       {
-        title: '功能区块 / Blocks',
+        title: '功能区块',
         items: SPECIAL_BLOCKS.map((b) => ({ ...b, colSpan: b.defaultSpan })),
       },
     ];
@@ -592,7 +592,7 @@
     const loc = designerState.selectedBlockId ? findBlockLocation(designerState.selectedBlockId) : null;
     if (!loc) {
       panel.innerHTML = `
-        <div class="inspector-title">区块属性 / Inspector</div>
+        <div class="inspector-title">区块属性</div>
         <div class="empty-cf-hint">点击画布中任意字段或图片块即可编辑其宽度、标签、对齐、字体与颜色；也可直接拖拽调整位置。</div>
       `;
       return;
@@ -602,7 +602,7 @@
     panel.innerHTML = `
       <div class="inspector-title">区块属性 (${escapeHtml(block.kind)})</div>
       <div class="field">
-        <label>显示标题 / Label</label>
+        <label>显示标题</label>
         <input id="inspLabel" type="text" value="${escapeHtml(block.label || '')}" />
       </div>
       ${
@@ -611,7 +611,7 @@
           : ''
       }
       <div class="field">
-        <label>列宽占比 / Width (12栅格)</label>
+        <label>列宽占比 (12栅格)</label>
         <select id="inspSpan">
           <option value="3" ${block.colSpan === 3 ? 'selected' : ''}>3/12 (25% · 4列)</option>
           <option value="4" ${block.colSpan === 4 ? 'selected' : ''}>4/12 (33% · 3列)</option>
@@ -623,7 +623,7 @@
       </div>
       <div class="field-row">
         <div class="field">
-          <label>对齐 / Align</label>
+          <label>对齐</label>
           <select id="inspAlign">
             <option value="left" ${block.align === 'left' ? 'selected' : ''}>左对齐</option>
             <option value="center" ${block.align === 'center' ? 'selected' : ''}>居中</option>
@@ -631,7 +631,7 @@
           </select>
         </div>
         <div class="field">
-          <label>字号 / Size</label>
+          <label>字号</label>
           <select id="inspSize">
             <option value="sm" ${block.fontSize === 'sm' ? 'selected' : ''}>小号</option>
             <option value="md" ${!block.fontSize || block.fontSize === 'md' ? 'selected' : ''}>标准</option>
@@ -641,7 +641,7 @@
       </div>
       <div class="field-row">
         <div class="field">
-          <label>背景色 / Fill</label>
+          <label>背景色</label>
           <input id="inspBg" type="color" value="${escapeHtml(block.bgColor || '#ffffff')}" />
         </div>
         <div class="field" style="display:flex;align-items:flex-end;padding-bottom:6px;">
@@ -659,7 +659,7 @@
       ${
         block.kind === 'text'
           ? `<div class="field">
-              <label>静态文本内容 / Text</label>
+              <label>静态文本内容</label>
               <textarea id="inspStaticText" rows="3">${escapeHtml(block.staticText || '')}</textarea>
             </div>`
           : ''

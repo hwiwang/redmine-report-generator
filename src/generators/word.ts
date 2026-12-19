@@ -3,18 +3,39 @@ import path from 'node:path';
 import { createReport } from 'docx-templates';
 import { readAssetBuffer } from '../config/runtime-paths.js';
 import { ProcessedImage, ReportDataset } from '../redmine/types.js';
+import { stripHtmlToPlainText } from './excel-utils.js';
 import { generateLayoutWordReport } from './layout-word.js';
 
 const DEFAULT_WORD_TEMPLATE = path.resolve(process.cwd(), 'templates', 'word', 'report-template.docx');
+const CM_PER_PX_96DPI = 2.54 / 96;
 
-function fitCm(srcW: number, srcH: number, maxWcm: number, maxHcm: number): { width: number; height: number } {
+let cachedDefaultWordTemplate: Buffer | null = null;
+
+async function loadDefaultWordTemplate(): Promise<Buffer> {
+  if (cachedDefaultWordTemplate) return cachedDefaultWordTemplate;
+  cachedDefaultWordTemplate = await readAssetBuffer('templates/word/report-template.docx');
+  return cachedDefaultWordTemplate;
+}
+
+function cleanRichText(val: string): string {
+  if (!val || !/<[^>]+>/.test(val)) return val;
+  return stripHtmlToPlainText(val);
+}
+
+export function fitCm(
+  srcW: number,
+  srcH: number,
+  maxWcm: number,
+  maxHcm: number
+): { width: number; height: number } {
   if (!srcW || !srcH) {
     return { width: maxWcm, height: maxHcm };
   }
-  const ratio = Math.min(maxWcm / srcW, maxHcm / srcH);
+  // Never upscale small images beyond their natural 96 DPI physical size
+  const ratio = Math.min(maxWcm / srcW, maxHcm / srcH, CM_PER_PX_96DPI);
   return {
-    width: Number((srcW * ratio).toFixed(2)),
-    height: Number((srcH * ratio).toFixed(2)),
+    width: Math.max(0.8, Number((srcW * ratio).toFixed(2))),
+    height: Math.max(0.8, Number((srcH * ratio).toFixed(2))),
   };
 }
 
@@ -41,7 +62,7 @@ export async function generateWordReport(
 
   const template =
     templatePath === DEFAULT_WORD_TEMPLATE
-      ? await readAssetBuffer('templates/word/report-template.docx')
+      ? await loadDefaultWordTemplate()
       : await fs.readFile(templatePath);
 
   const enrichedData = {
@@ -69,6 +90,12 @@ export async function generateWordReport(
         }
         return {
           ...item,
+          description: cleanRichText(item.description),
+          latestNotes: cleanRichText(item.latestNotes),
+          journals: item.journals.map((j) => ({
+            ...j,
+            notes: cleanRichText(j.notes),
+          })),
           customFieldsPairs,
         };
       }),

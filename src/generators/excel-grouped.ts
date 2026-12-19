@@ -2,6 +2,15 @@ import ExcelJS from 'exceljs';
 import { ExcelColumnSource, ExcelTemplateLayout } from '../config/excel-templates.js';
 import { getIssueFieldValue } from '../redmine/normalizer.js';
 import { NormalizedIssue, NormalizedMediaSlot, ProcessedImage, ReportDataset } from '../redmine/types.js';
+import {
+  EXCEL_MAX_ROW_HEIGHT_PT,
+  estimateTextLines,
+  sanitizeExcelSheetName,
+  sanitizeExcelText,
+  stripHtmlToPlainText,
+} from './excel-utils.js';
+
+export { stripHtmlToPlainText };
 
 const BLACK = '000000';
 
@@ -113,30 +122,6 @@ export function matchRefsToImages(refs: string[], pool: ProcessedImage[]): Proce
   return matched;
 }
 
-export function stripHtmlToPlainText(raw?: string | null): string {
-  if (!raw) return '';
-  let text = raw
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(?:p|div|li|tr|h[1-6])>/gi, '\n')
-    .replace(/<img\b[^>]*>/gi, '')
-    .replace(/<[^>]+>/g, '');
-
-  text = text
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'");
-
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
-    .join('\n')
-    .trim();
-}
-
 function resolveCustomFieldValue(
   issue: NormalizedIssue,
   matchNames: string[],
@@ -245,20 +230,6 @@ function deriveUnitProjectName(dataset: ReportDataset, template: ExcelTemplateLa
     .join('/');
 }
 
-function estimateTextLines(text: string, colWidth: number): number {
-  if (!text) return 1;
-  const effectiveWidth = Math.max(4, colWidth - 2);
-  let total = 0;
-  for (const paragraph of text.split(/\r?\n/)) {
-    let visualLen = 0;
-    for (const ch of paragraph) {
-      visualLen += ch.charCodeAt(0) > 255 ? 2 : 1;
-    }
-    total += Math.max(1, Math.ceil(visualLen / effectiveWidth));
-  }
-  return total;
-}
-
 function resolveCellData(
   source: ExcelColumnSource,
   issue: NormalizedIssue,
@@ -361,7 +332,7 @@ export async function generateGroupedExcelReport(
   const fontFamily = template.fontFamily || '宋体';
   const border = thinBlackBorder();
 
-  const sheet = workbook.addWorksheet(template.sheetName || '问题汇总', {
+  const sheet = workbook.addWorksheet(sanitizeExcelSheetName(template.sheetName, '问题汇总'), {
     views: [{ state: 'frozen', ySplit: 3, showGridLines: true }],
     pageSetup: {
       paperSize: 9, // A4
@@ -421,6 +392,18 @@ export async function generateGroupedExcelReport(
     cell.border = border;
   });
 
+  const imageIdByAttachment = new Map<number, number>();
+  const getOrAddImageId = (img: ProcessedImage): number => {
+    const existing = imageIdByAttachment.get(img.attachmentId);
+    if (existing !== undefined) return existing;
+    const id = workbook.addImage({
+      buffer: img.thumb.buffer as unknown as ExcelJS.Buffer,
+      extension: 'jpeg',
+    });
+    imageIdByAttachment.set(img.attachmentId, id);
+    return id;
+  };
+
   // Data Rows (starting at Row 4)
   for (let i = 0; i < dataset.issues.length; i++) {
     const issue = dataset.issues[i];
@@ -438,7 +421,8 @@ export async function generateGroupedExcelReport(
       const cell = row.getCell(colNum);
       const resolved = resolveCellData(col.source, issue, i);
 
-      cell.value = resolved.value;
+      const safeValue = typeof resolved.value === 'string' ? sanitizeExcelText(resolved.value) : resolved.value;
+      cell.value = safeValue;
       cell.font = { name: fontFamily, size: 9.5, color: { argb: BLACK } };
       cell.border = border;
       cell.alignment = {
@@ -466,19 +450,19 @@ export async function generateGroupedExcelReport(
 
     const textDrivenPt = Math.min(260, maxLines * 15 + 10);
     if (pendingCells.length > 0) {
-      row.height = Math.max(template.imageCell.rowHeightPt, maxImageStackPt, textDrivenPt);
+      row.height = Math.min(
+        EXCEL_MAX_ROW_HEIGHT_PT,
+        Math.max(template.imageCell.rowHeightPt, maxImageStackPt, textDrivenPt)
+      );
     } else {
-      row.height = Math.max(30, textDrivenPt);
+      row.height = Math.min(EXCEL_MAX_ROW_HEIGHT_PT, Math.max(30, textDrivenPt));
     }
 
     const totalRowPx = (row.height * 96) / 72;
     for (const group of pendingCells) {
       let yPx = 8;
       for (const item of group.items) {
-        const imageId = workbook.addImage({
-          buffer: item.img.thumb.buffer as unknown as ExcelJS.Buffer,
-          extension: 'jpeg',
-        });
+        const imageId = getOrAddImageId(item.img);
         const rowFraction = Math.min(0.95, yPx / Math.max(1, totalRowPx));
         sheet.addImage(imageId, {
           tl: { col: group.colIdx1Based - 1 + 0.06, row: rowNum - 1 + rowFraction },

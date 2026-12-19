@@ -440,7 +440,7 @@ export interface ReportDataset {
 }
 
 export interface ProgressEvent {
-  stage: 'fetching' | 'journals' | 'media' | 'normalizing' | 'rendering' | 'packaging' | 'done' | 'error';
+  stage: 'queued' | 'fetching' | 'journals' | 'media' | 'normalizing' | 'rendering' | 'packaging' | 'done' | 'error';
   percent: number;
   message: string;
 }

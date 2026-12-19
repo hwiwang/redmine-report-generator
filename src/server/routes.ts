@@ -5,8 +5,8 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { listExcelTemplates } from '../config/excel-templates.js';
 import { loadReportProfiles } from '../config/profiles.js';
-import { validateRedmineTargetUrl } from '../config/security.js';
-import { renderReportHtml } from '../generators/pdf.js';
+import { assertSafeResolvedHost, safeEqualString } from '../config/security.js';
+import { getPdfBrowserStats, renderReportHtml } from '../generators/pdf.js';
 import { FormatFailure, GeneratedFileEntry, runReportPipeline } from '../generators/pipeline.js';
 import {
   collectIssueAttachmentIds,
@@ -17,15 +17,18 @@ import {
 } from '../redmine/auth.js';
 import { RedmineClient } from '../redmine/client.js';
 import { MediaService } from '../redmine/media.js';
+import { startMediaCacheCleanupScheduler } from '../redmine/media-cache.js';
 import { buildReportDataset, normalizeIssue } from '../redmine/normalizer.js';
 import {
   ManagerAuthContext,
   ProgressEvent,
   RedmineAuth,
+  RedmineMetadata,
   ReportDataset,
   ReportFilter,
   ReportOptions,
 } from '../redmine/types.js';
+import { ReportJobQueue } from './job-queue.js';
 import {
   buildClearSessionCookie,
   buildSessionCookie,
@@ -145,7 +148,8 @@ interface ReportJob {
   id: string;
   ownerSessionId: string | null;
   jobToken: string;
-  status: 'running' | 'done' | 'error';
+  status: 'queued' | 'running' | 'done' | 'error';
+  queuePosition: number;
   createdAt: string;
   createdAtMs: number;
   outputDir: string;
@@ -178,6 +182,52 @@ export interface ServerConfig {
 }
 
 const JOB_TTL_MS = 2 * 3600 * 1000;
+const DEFAULT_METADATA_CACHE_TTL_MS = 5 * 60 * 1000;
+
+function getMetadataCacheTtlMs(): number {
+  const raw = Number(process.env.METADATA_CACHE_TTL_MS);
+  if (Number.isFinite(raw) && raw >= 0) return Math.floor(raw);
+  return DEFAULT_METADATA_CACHE_TTL_MS;
+}
+
+async function getSessionMetadata(
+  ctx: AuthorizedContext,
+  client: RedmineClient,
+  forceRefresh = false
+): Promise<RedmineMetadata> {
+  const ttlMs = getMetadataCacheTtlMs();
+  const session = ctx.session;
+  if (!session || ttlMs === 0) {
+    return client.getMetadata();
+  }
+
+  const now = Date.now();
+  if (!forceRefresh && session.metadataCache && session.metadataCache.expiresAt > now) {
+    return session.metadataCache.data;
+  }
+
+  if (!forceRefresh && session.metadataInFlight) {
+    return session.metadataInFlight;
+  }
+
+  const fetchPromise = client
+    .getMetadata()
+    .then((data) => {
+      session.metadataCache = {
+        data,
+        expiresAt: Date.now() + ttlMs,
+      };
+      return data;
+    })
+    .finally(() => {
+      if (session.metadataInFlight === fetchPromise) {
+        session.metadataInFlight = undefined;
+      }
+    });
+
+  session.metadataInFlight = fetchPromise;
+  return fetchPromise;
+}
 
 function buildRedmineAuthFromBody(parsed: z.infer<typeof authRequestSchema>): RedmineAuth {
   if (parsed.authType === 'basic') {
@@ -230,17 +280,56 @@ export function createApiRouter(config: ServerConfig): Router {
   const router = Router();
   const sessionStore = new SessionStore();
   const jobs = new Map<string, ReportJob>();
+  const jobQueue = new ReportJobQueue();
+  const authRateHits = new Map<string, number[]>();
+
+  function checkAuthRateLimit(req: Request, res: Response): void {
+    const rawMax = process.env.AUTH_RATE_LIMIT_MAX;
+    const maxHits =
+      rawMax !== undefined && rawMax.trim() !== '' && Number.isFinite(Number(rawMax))
+        ? Math.floor(Number(rawMax))
+        : 20;
+    if (maxHits <= 0) return;
+
+    const rawWin = process.env.AUTH_RATE_LIMIT_WINDOW_MS;
+    const windowMs =
+      rawWin !== undefined && rawWin.trim() !== '' && Number.isFinite(Number(rawWin)) && Number(rawWin) > 0
+        ? Math.floor(Number(rawWin))
+        : 60_000;
+
+    const clientIp = req.ip || req.socket?.remoteAddress || 'unknown';
+    const now = Date.now();
+    const cutoff = now - windowMs;
+    const recent = (authRateHits.get(clientIp) ?? []).filter((ts) => ts > cutoff);
+
+    if (recent.length >= maxHits) {
+      const retryAfterSec = Math.max(1, Math.ceil((recent[0] + windowMs - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      throw new HttpError(429, `认证请求过于频繁，请在 ${retryAfterSec} 秒后再试。`);
+    }
+
+    recent.push(now);
+    authRateHits.set(clientIp, recent);
+  }
 
   const jobSweepTimer = setInterval(() => {
     const now = Date.now();
     for (const [id, job] of jobs.entries()) {
-      if (job.status !== 'running' && now - job.createdAtMs > JOB_TTL_MS) {
+      if ((job.status === 'done' || job.status === 'error') && now - job.createdAtMs > JOB_TTL_MS) {
         jobs.delete(id);
         void fs.rm(job.outputDir, { recursive: true, force: true }).catch(() => {});
       }
     }
+    const cutoff = now - 5 * 60 * 1000;
+    for (const [ip, hits] of authRateHits.entries()) {
+      const kept = hits.filter((ts) => ts > cutoff);
+      if (kept.length === 0) authRateHits.delete(ip);
+      else authRateHits.set(ip, kept);
+    }
   }, 15 * 60 * 1000);
   jobSweepTimer.unref();
+
+  startMediaCacheCleanupScheduler(config.cacheDir);
 
   function getSessionFromCookie(req: Request): UserSession | null {
     const cookies = parseCookies(req.header('cookie'));
@@ -268,7 +357,20 @@ export function createApiRouter(config: ServerConfig): Router {
     const headerPass = req.header('X-Redmine-Password');
 
     if (headerUrl && (headerKey || (headerUser && headerPass))) {
-      const redmineUrl = validateRedmineTargetUrl(headerUrl);
+      const allowHeaderAuth = String(process.env.ALLOW_HEADER_AUTH ?? 'true').trim().toLowerCase() !== 'false';
+      if (!allowHeaderAuth) {
+        throw new HttpError(403, '服务器已禁用 Header 透传鉴权（ALLOW_HEADER_AUTH=false），请通过 Web 登录会话访问。');
+      }
+
+      const expectedPluginSecret = process.env.PLUGIN_SHARED_SECRET?.trim();
+      if (expectedPluginSecret) {
+        const providedSecret = req.header('X-Plugin-Secret')?.trim() || '';
+        if (!providedSecret || !safeEqualString(providedSecret, expectedPluginSecret)) {
+          throw new HttpError(403, '插件共享密钥校验失败（X-Plugin-Secret 无效）。');
+        }
+      }
+
+      const redmineUrl = await assertSafeResolvedHost(headerUrl);
       const auth: RedmineAuth = headerKey
         ? { type: 'apiKey', apiKey: headerKey }
         : { type: 'basic', username: headerUser!, password: headerPass! };
@@ -296,7 +398,7 @@ export function createApiRouter(config: ServerConfig): Router {
     const reqToken =
       req.header('X-Job-Token')?.trim() ||
       (typeof req.query.token === 'string' ? req.query.token.trim() : '');
-    if (reqToken && job.jobToken && reqToken === job.jobToken) {
+    if (reqToken && job.jobToken && safeEqualString(reqToken, job.jobToken)) {
       return;
     }
     if (!session && !reqToken) {
@@ -307,6 +409,20 @@ export function createApiRouter(config: ServerConfig): Router {
 
   router.get('/health', (_req: Request, res: Response) => {
     res.json({ status: 'ok' });
+  });
+
+  router.get('/system/stats', async (req: Request, res: Response, next) => {
+    try {
+      await resolveAuthorizedContext(req);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        jobs: jobQueue.getStats(),
+        pdfBrowser: getPdfBrowserStats(),
+        activeSessions: sessionStore.size(),
+      });
+    } catch (err) {
+      next(err);
+    }
   });
 
   // === Auth & Session ===
@@ -324,8 +440,9 @@ export function createApiRouter(config: ServerConfig): Router {
 
   router.post('/auth/test', async (req: Request, res: Response) => {
     try {
+      checkAuthRateLimit(req, res);
       const parsed = authRequestSchema.parse(req.body);
-      const redmineUrl = validateRedmineTargetUrl(parsed.url);
+      const redmineUrl = await assertSafeResolvedHost(parsed.url);
       const auth = buildRedmineAuthFromBody(parsed);
       const client = new RedmineClient(redmineUrl, auth);
       const [authContext, meta] = await Promise.all([
@@ -360,8 +477,9 @@ export function createApiRouter(config: ServerConfig): Router {
 
   router.post('/auth/login', async (req: Request, res: Response, next) => {
     try {
+      checkAuthRateLimit(req, res);
       const parsed = authRequestSchema.parse(req.body);
-      const redmineUrl = validateRedmineTargetUrl(parsed.url);
+      const redmineUrl = await assertSafeResolvedHost(parsed.url);
       const auth = buildRedmineAuthFromBody(parsed);
       const client = new RedmineClient(redmineUrl, auth);
       const authContext = await verifyManagerAccess(client);
@@ -426,7 +544,8 @@ export function createApiRouter(config: ServerConfig): Router {
     try {
       const ctx = await resolveAuthorizedContext(req);
       const client = new RedmineClient(ctx.redmineUrl, ctx.auth);
-      const metadata = await client.getMetadata();
+      const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+      const metadata = await getSessionMetadata(ctx, client, forceRefresh);
       const allowedIdSet = new Set(ctx.authContext.allowedProjectIds);
 
       const scopedProjects = ctx.authContext.isAdmin
@@ -503,7 +622,7 @@ export function createApiRouter(config: ServerConfig): Router {
         : { ...filter, limit: pageSize, offset: (page - 1) * pageSize };
 
       const [metadata, fetched] = await Promise.all([
-        client.getMetadata(),
+        getSessionMetadata(ctx, client),
         fetchAuthorizedIssues(client, fetchFilter, ctx.authContext),
       ]);
 
@@ -600,7 +719,7 @@ export function createApiRouter(config: ServerConfig): Router {
       const client = new RedmineClient(ctx.redmineUrl, ctx.auth);
       const mediaService = new MediaService(client, config.cacheDir);
       const [metadata, fetched] = await Promise.all([
-        client.getMetadata(),
+        getSessionMetadata(ctx, client),
         fetchAuthorizedIssues(client, filter, ctx.authContext),
       ]);
 
@@ -658,12 +777,9 @@ export function createApiRouter(config: ServerConfig): Router {
         groups: slicedGroups,
       };
 
-      const previewBanner =
-        shownCount < allIssues.length
-          ? `排版预览模式：封面与统计汇总已按全部 ${allIssues.length} 条筛选结果计算；下方明细卡片当前展示前 ${shownCount} 条以保障浏览速度（点击「生成并导出报告」将导出全部 ${allIssues.length} 条）。`
-          : `排版预览模式：当前已加载全部 ${allIssues.length} 条记录（图片采用按实例隔离缓存）。`;
-
-      const html = await renderReportHtml(previewDataset, undefined, undefined, { previewBanner });
+      const html = await renderReportHtml(previewDataset, undefined, undefined, {
+        orientation: options.orientation,
+      });
       res.setHeader('X-Preview-Total', String(allIssues.length));
       res.setHeader('X-Preview-Shown', String(shownCount));
       res.type('text/html; charset=utf-8').send(html);
@@ -689,13 +805,13 @@ export function createApiRouter(config: ServerConfig): Router {
       const jobId = crypto.randomUUID().slice(0, 12);
       const jobToken = crypto.randomBytes(24).toString('hex');
       const jobOutputDir = path.join(config.outputDir, `job-${jobId}`);
-      await fs.mkdir(jobOutputDir, { recursive: true });
 
       const job: ReportJob = {
         id: jobId,
         ownerSessionId: ctx.session?.id ?? null,
         jobToken,
-        status: 'running',
+        status: 'queued',
+        queuePosition: 0,
         createdAt: new Date().toISOString(),
         createdAtMs: Date.now(),
         outputDir: jobOutputDir,
@@ -703,7 +819,6 @@ export function createApiRouter(config: ServerConfig): Router {
         files: [],
         listeners: new Set(),
       };
-      jobs.set(jobId, job);
 
       const emit = (ev: ProgressEvent) => {
         job.events.push(ev);
@@ -719,36 +834,39 @@ export function createApiRouter(config: ServerConfig): Router {
         preparedBy: parsed.options.preparedBy || ctx.authContext.user.name || ctx.authContext.user.login,
       };
 
-      console.log(
-        `[job ${jobId}] Started (formats=${options.formats.join(',')}, project=${parsed.filter.projectId || 'all'})`
-      );
-      let pendingDoneEvent: ProgressEvent | null = null;
-      void runReportPipeline(
-        {
-          redmineUrl: ctx.redmineUrl,
-          auth: ctx.auth,
-          authContext: ctx.authContext,
-          cacheDir: config.cacheDir,
-          outputDir: jobOutputDir,
-        },
-        parsed.filter as ReportFilter,
-        options,
-        (ev) => {
-          if (ev.stage === 'done') {
-            pendingDoneEvent = ev;
-            return;
-          }
-          emit(ev);
-        }
-      )
-        .then((result) => {
+      const executeJob = async () => {
+        const startedAtMs = Date.now();
+        let pendingDoneEvent: ProgressEvent | null = null;
+        try {
+          await fs.mkdir(jobOutputDir, { recursive: true });
+          const result = await runReportPipeline(
+            {
+              redmineUrl: ctx.redmineUrl,
+              auth: ctx.auth,
+              authContext: ctx.authContext,
+              getMetadata: () => getSessionMetadata(ctx, new RedmineClient(ctx.redmineUrl, ctx.auth)),
+              cacheDir: config.cacheDir,
+              outputDir: jobOutputDir,
+            },
+            parsed.filter as ReportFilter,
+            options,
+            (ev) => {
+              if (ev.stage === 'done') {
+                pendingDoneEvent = ev;
+                return;
+              }
+              emit(ev);
+            }
+          );
+
           job.status = 'done';
+          job.queuePosition = 0;
           job.files = result.files;
           job.zipFile = result.zipFile;
           job.warnings = result.warnings ?? [];
           job.totalIssues = result.totalIssues;
           console.log(
-            `[job ${jobId}] Done in ${Date.now() - job.createdAtMs}ms (issues=${result.totalIssues}, files=${result.files.length}, warnings=${job.warnings.length})`
+            `[job ${jobId}] Done in ${Date.now() - startedAtMs}ms (total ${Date.now() - job.createdAtMs}ms, issues=${result.totalIssues}, files=${result.files.length}, warnings=${job.warnings.length})`
           );
           emit(
             pendingDoneEvent ?? {
@@ -757,17 +875,61 @@ export function createApiRouter(config: ServerConfig): Router {
               message: `报告生成完成！共 ${result.totalIssues} 条记录，输出 ${result.files.length} 个文件。`,
             }
           );
-        })
-        .catch((err) => {
+        } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
-          console.error(`[job ${jobId}] Failed after ${Date.now() - job.createdAtMs}ms:`, err);
+          console.error(`[job ${jobId}] Failed after ${Date.now() - startedAtMs}ms:`, err);
           job.status = 'error';
+          job.queuePosition = 0;
           job.error = message;
           emit({ stage: 'error', percent: 100, message });
+        }
+      };
+
+      const enqueueRes = jobQueue.enqueue(executeJob, {
+        onStart: () => {
+          job.status = 'running';
+          job.queuePosition = 0;
+          console.log(
+            `[job ${jobId}] Started (formats=${options.formats.join(',')}, project=${parsed.filter.projectId || 'all'})`
+          );
+        },
+        onQueuePositionChange: (position, running) => {
+          job.queuePosition = position;
+          emit({
+            stage: 'queued',
+            percent: 0,
+            message: `排队顺位更新：当前第 ${position} 位（正在执行 ${running} 个导出任务）...`,
+          });
+        },
+      });
+
+      if (!enqueueRes.accepted) {
+        res.setHeader('Retry-After', '5');
+        throw new HttpError(
+          429,
+          `导出服务当前繁忙（正在执行 ${enqueueRes.stats.running} 个，排队已满 ${enqueueRes.stats.maxQueue} 个），请稍后再试。`
+        );
+      }
+
+      jobs.set(jobId, job);
+
+      if (!enqueueRes.startedImmediately) {
+        job.status = 'queued';
+        job.queuePosition = enqueueRes.queuePosition;
+        console.log(
+          `[job ${jobId}] Queued at position ${enqueueRes.queuePosition} (running=${enqueueRes.stats.running}, formats=${options.formats.join(',')})`
+        );
+        emit({
+          stage: 'queued',
+          percent: 0,
+          message: `导出任务已进入队列（第 ${enqueueRes.queuePosition} 位，当前正在执行 ${enqueueRes.stats.running} 个任务）...`,
         });
+      }
 
       res.status(202).json({
         jobId,
+        status: job.status,
+        queuePosition: job.queuePosition,
         ...(ctx.isHeaderAuth ? { jobToken } : {}),
       });
     } catch (err) {
@@ -788,6 +950,7 @@ export function createApiRouter(config: ServerConfig): Router {
       res.json({
         id: job.id,
         status: job.status,
+        queuePosition: job.queuePosition,
         createdAt: job.createdAt,
         totalIssues: job.totalIssues,
         error: job.error,
@@ -833,7 +996,7 @@ export function createApiRouter(config: ServerConfig): Router {
         res.write(`data: ${JSON.stringify(ev)}\n\n`);
       }
 
-      if (job.status !== 'running') {
+      if (job.status !== 'running' && job.status !== 'queued') {
         res.end();
         return;
       }

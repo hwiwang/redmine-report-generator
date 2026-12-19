@@ -25,10 +25,14 @@ class EngineeringReportController < ApplicationController
       options: build_options_payload
     }
 
-    res = post_json("#{engine_url}/api/reports/generate", payload, {
+    headers = {
       'X-Redmine-URL' => redmine_url,
       'X-Redmine-API-Key' => api_key
-    })
+    }
+    shared_secret = plugin_setting('plugin_shared_secret', '')
+    headers['X-Plugin-Secret'] = shared_secret unless shared_secret.blank?
+
+    res = post_json("#{engine_url}/api/reports/generate", payload, headers)
 
     render json: JSON.parse(res.body), status: res.code.to_i
   rescue => e

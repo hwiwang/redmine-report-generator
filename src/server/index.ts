@@ -7,6 +7,7 @@ import { ZodError } from 'zod';
 import { parseCorsAllowedOrigins } from '../config/security.js';
 import { getCacheDir, getOutputDir, hasAsset, isSeaRuntime, readAssetBuffer, readAssetText } from '../config/runtime-paths.js';
 import { HttpError } from '../redmine/auth.js';
+import { closeSharedPdfBrowser } from '../generators/pdf-browser.js';
 import { createApiRouter } from './routes.js';
 
 dotenv.config();
@@ -27,21 +28,18 @@ const STATIC_MIME: Record<string, string> = {
   '.svg': 'image/svg+xml',
 };
 
-const SEA_PUBLIC_ROUTES = [
-  '/',
-  '/index.html',
-  '/styles.css',
-  '/app.js',
-  '/designer.js',
-  '/manifest.webmanifest',
-  '/sw.js',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png',
-];
-
 export function createApp() {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
 
   const allowedOrigins = parseCorsAllowedOrigins();
   if (allowedOrigins.length > 0) {
@@ -67,17 +65,22 @@ export function createApp() {
       })
     );
   } else {
-    app.get(SEA_PUBLIC_ROUTES, async (req, res, next) => {
+    app.get(/^(?!\/api(?:\/|$)).*/, async (req, res, next) => {
       try {
-        const reqPath = req.path === '/' ? 'index.html' : req.path.replace(/^\/+/, '');
-        const assetKey = `public/${reqPath}`;
+        const rawPath = req.path === '/' ? 'index.html' : req.path.replace(/^\/+/, '');
+        const normalized = path.posix.normalize(rawPath);
+        if (!normalized || normalized.startsWith('..') || normalized.includes('/..')) {
+          next();
+          return;
+        }
+        const assetKey = `public/${normalized}`;
         if (!hasAsset(assetKey)) {
           next();
           return;
         }
-        const ext = path.extname(reqPath).toLowerCase();
+        const ext = path.extname(normalized).toLowerCase();
         const mime = STATIC_MIME[ext] || 'application/octet-stream';
-        if (noCacheExtensions.test(reqPath)) {
+        if (noCacheExtensions.test(normalized)) {
           res.setHeader('Cache-Control', 'no-cache, must-revalidate');
         }
         if (ext === '.png') {
@@ -116,6 +119,12 @@ export function createApp() {
     }
     const message = err instanceof Error ? err.message : String(err);
     const status = message.includes('ZodError') ? 400 : 500;
+    if (status === 500) {
+      console.error('[server] Unhandled error:', err);
+      const isProd = process.env.NODE_ENV === 'production';
+      res.status(500).json({ error: isProd ? '服务器内部错误，请稍后重试。' : message });
+      return;
+    }
     res.status(status).json({ error: message });
   });
 
@@ -124,7 +133,16 @@ export function createApp() {
 
 if (process.argv[1] && path.resolve(process.argv[1]).endsWith('index.ts')) {
   const app = createApp();
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`Redmine Report Generator Web UI: http://localhost:${PORT}`);
   });
+
+  const gracefulShutdown = (signal: string) => {
+    console.log(`[server] Received ${signal}, shutting down...`);
+    server.close(() => {
+      void closeSharedPdfBrowser().finally(() => process.exit(0));
+    });
+  };
+  process.once('SIGINT', () => gracefulShutdown('SIGINT'));
+  process.once('SIGTERM', () => gracefulShutdown('SIGTERM'));
 }

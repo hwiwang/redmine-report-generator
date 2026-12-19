@@ -5,6 +5,7 @@ import dotenv from 'dotenv';
 import { getConnectionById, getDefaultConnection } from '../config/connections.js';
 import { getPresetById } from '../config/presets.js';
 import { loadReportProfiles } from '../config/profiles.js';
+import { closeSharedPdfBrowser } from '../generators/pdf.js';
 import { runReportPipeline } from '../generators/pipeline.js';
 import { RedmineClient } from '../redmine/client.js';
 import { ProfileColumnConfig, RedmineAuth, ReportFilter, ReportFormat, ReportOptions } from '../redmine/types.js';
@@ -207,14 +208,19 @@ async function main() {
   const cacheDir = path.resolve(process.cwd(), process.env.CACHE_DIR || '.cache');
   const outputDir = path.resolve(process.cwd(), opts.out);
 
-  const result = await runReportPipeline(
-    { redmineUrl, auth, cacheDir, outputDir },
-    filter,
-    options,
-    (ev) => {
-      console.log(`[${String(ev.percent).padStart(3, ' ')}%] [${ev.stage}] ${ev.message}`);
-    }
-  );
+  let result;
+  try {
+    result = await runReportPipeline(
+      { redmineUrl, auth, cacheDir, outputDir },
+      filter,
+      options,
+      (ev) => {
+        console.log(`[${String(ev.percent).padStart(3, ' ')}%] [${ev.stage}] ${ev.message}`);
+      }
+    );
+  } finally {
+    await closeSharedPdfBrowser();
+  }
 
   console.log('\n=== Generated Files ===');
   for (const f of result.files) {

@@ -1,3 +1,4 @@
+import { assertSafeResolvedHost } from '../config/security.js';
 import { HttpError } from './auth.js';
 import {
   RedmineAttachment,
@@ -19,12 +20,80 @@ export interface FetchIssuesProgress {
   total: number;
 }
 
+export interface RedmineClientOptions {
+  /** Per-request JSON API timeout in ms (default: REDMINE_FETCH_TIMEOUT_MS or 20000) */
+  timeoutMs?: number;
+  /** Per-request binary download timeout in ms (default: REDMINE_DOWNLOAD_TIMEOUT_MS or 60000) */
+  downloadTimeoutMs?: number;
+  /** Max retries for transient network / 429 / 5xx errors (default: REDMINE_FETCH_MAX_RETRIES or 2) */
+  maxRetries?: number;
+  /** Base backoff delay in ms (default: 300) */
+  retryBaseDelayMs?: number;
+}
+
+const RETRYABLE_HTTP_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+const REDIRECT_HTTP_STATUS = new Set([301, 302, 303, 307, 308]);
+const MAX_REDIRECTS = 3;
+
+function isSameOriginUrl(urlA: string, urlB: string): boolean {
+  try {
+    return new URL(urlA).origin === new URL(urlB).origin;
+  } catch {
+    return false;
+  }
+}
+
+function stripSensitiveAuthHeaders(headers?: HeadersInit): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!headers) return out;
+  const entries =
+    headers instanceof Headers
+      ? Array.from(headers.entries())
+      : Array.isArray(headers)
+        ? headers
+        : Object.entries(headers);
+  for (const [k, v] of entries) {
+    const lower = k.toLowerCase();
+    if (lower === 'authorization' || lower === 'x-redmine-api-key' || lower === 'cookie') {
+      continue;
+    }
+    out[k] = v;
+  }
+  return out;
+}
+
+function parsePositiveIntEnv(raw: string | undefined, fallback: number): number {
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+}
+
+function parseRetryAfterMs(headerVal: string | null): number | null {
+  if (!headerVal) return null;
+  const seconds = Number(headerVal.trim());
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(seconds * 1000, 10_000);
+  }
+  const dateMs = Date.parse(headerVal);
+  if (!Number.isNaN(dateMs)) {
+    return Math.min(Math.max(0, dateMs - Date.now()), 10_000);
+  }
+  return null;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export class RedmineClient {
   public readonly baseUrl: string;
   public readonly authType: 'apiKey' | 'basic';
   private readonly auth: RedmineAuth;
+  private readonly timeoutMs: number;
+  private readonly downloadTimeoutMs: number;
+  private readonly maxRetries: number;
+  private readonly retryBaseDelayMs: number;
 
-  constructor(baseUrl: string, auth: RedmineAuth | string) {
+  constructor(baseUrl: string, auth: RedmineAuth | string, options?: RedmineClientOptions) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
     if (typeof auth === 'string') {
       this.auth = { type: 'apiKey', apiKey: auth.trim() };
@@ -38,6 +107,11 @@ export class RedmineClient {
       this.auth = { type: 'apiKey', apiKey: auth.apiKey.trim() };
     }
     this.authType = this.auth.type;
+    this.timeoutMs = options?.timeoutMs ?? parsePositiveIntEnv(process.env.REDMINE_FETCH_TIMEOUT_MS, 20_000);
+    this.downloadTimeoutMs =
+      options?.downloadTimeoutMs ?? parsePositiveIntEnv(process.env.REDMINE_DOWNLOAD_TIMEOUT_MS, 60_000);
+    this.maxRetries = options?.maxRetries ?? parsePositiveIntEnv(process.env.REDMINE_FETCH_MAX_RETRIES, 2);
+    this.retryBaseDelayMs = options?.retryBaseDelayMs ?? 300;
   }
 
   private get authHeaders(): Record<string, string> {
@@ -55,9 +129,98 @@ export class RedmineClient {
     };
   }
 
+  private async fetchWithRetry(
+    url: string,
+    init: RequestInit,
+    timeoutMs: number
+  ): Promise<globalThis.Response> {
+    let lastError: unknown;
+    const totalAttempts = this.maxRetries + 1;
+
+    for (let attempt = 0; attempt < totalAttempts; attempt++) {
+      let currentUrl = url;
+      let currentHeaders: HeadersInit | undefined = init.headers;
+      let shouldRetryAttempt = false;
+
+      try {
+        for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), timeoutMs);
+          timer.unref?.();
+
+          let res: globalThis.Response;
+          try {
+            res = await fetch(currentUrl, {
+              ...init,
+              headers: currentHeaders,
+              redirect: 'manual',
+              signal: controller.signal,
+            });
+          } finally {
+            clearTimeout(timer);
+          }
+
+          if (REDIRECT_HTTP_STATUS.has(res.status)) {
+            const location = res.headers.get('location');
+            await res.arrayBuffer().catch(() => {});
+            if (!location) {
+              return res;
+            }
+            if (hop >= MAX_REDIRECTS) {
+              throw new HttpError(502, `Redmine 重定向次数过多（超过 ${MAX_REDIRECTS} 次）：${currentUrl}`);
+            }
+            const nextUrl = new URL(location, currentUrl).toString();
+            await assertSafeResolvedHost(nextUrl);
+            if (!isSameOriginUrl(currentUrl, nextUrl)) {
+              currentHeaders = stripSensitiveAuthHeaders(currentHeaders);
+            }
+            currentUrl = nextUrl;
+            continue;
+          }
+
+          if (RETRYABLE_HTTP_STATUS.has(res.status) && attempt < totalAttempts - 1) {
+            // Drain body to allow underlying socket reuse
+            await res.arrayBuffer().catch(() => {});
+            const retryAfter = parseRetryAfterMs(res.headers.get('retry-after'));
+            const backoff =
+              retryAfter ??
+              this.retryBaseDelayMs * Math.pow(2, attempt) + Math.floor(Math.random() * 120);
+            await sleep(backoff);
+            shouldRetryAttempt = true;
+            break;
+          }
+
+          return res;
+        }
+
+        if (shouldRetryAttempt) {
+          continue;
+        }
+      } catch (err) {
+        // Never retry SSRF/security or explicit HTTP policy rejections
+        if (err instanceof HttpError) {
+          throw err;
+        }
+        const isTimeout = err instanceof Error && err.name === 'AbortError';
+        lastError = isTimeout
+          ? new Error(`Redmine 请求超时 (${timeoutMs}ms): ${currentUrl}`)
+          : err;
+
+        if (attempt < totalAttempts - 1) {
+          const backoff =
+            this.retryBaseDelayMs * Math.pow(2, attempt) + Math.floor(Math.random() * 120);
+          await sleep(backoff);
+          continue;
+        }
+      }
+    }
+
+    throw lastError instanceof Error ? lastError : new Error(String(lastError));
+  }
+
   private async requestJson<T>(path: string, allowForbidden = false): Promise<{ status: number; data: T | null }> {
     const url = `${this.baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
-    const res = await fetch(url, { headers: this.headers });
+    const res = await this.fetchWithRetry(url, { headers: this.headers }, this.timeoutMs);
     if (res.status === 401) {
       throw new HttpError(
         401,
@@ -291,9 +454,15 @@ export class RedmineClient {
     const resolvedUrl = url.startsWith('http')
       ? url
       : `${this.baseUrl}${url.startsWith('/') ? url : `/${url}`}`;
-    const res = await fetch(resolvedUrl, {
-      headers: this.authHeaders,
-    });
+    const sameOrigin = isSameOriginUrl(this.baseUrl, resolvedUrl);
+    if (!sameOrigin) {
+      await assertSafeResolvedHost(resolvedUrl);
+    }
+    const res = await this.fetchWithRetry(
+      resolvedUrl,
+      { headers: sameOrigin ? this.authHeaders : {} },
+      this.downloadTimeoutMs
+    );
     if (!res.ok) {
       throw new Error(`Failed to download ${resolvedUrl}: HTTP ${res.status}`);
     }

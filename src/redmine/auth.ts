@@ -169,25 +169,36 @@ export async function fetchAuthorizedIssues(
   }
 
   const deduped = new Map<number, RedmineIssue>();
-  for (let idx = 0; idx < authContext.allowedProjects.length; idx++) {
-    const proj = authContext.allowedProjects[idx];
-    const projRef = proj.identifier || String(proj.id);
-    const res = await client.fetchIssues({
-      ...filter,
-      projectId: projRef,
-      limit: undefined,
-      offset: 0,
-    });
-    for (const issue of res.issues) {
-      if (allowedIdSet.has(issue.project.id) && !deduped.has(issue.id)) {
-        deduped.set(issue.id, issue);
+  const projects = authContext.allowedProjects;
+  let nextIdx = 0;
+  let completedProjects = 0;
+  const concurrency = Math.min(4, projects.length);
+
+  const worker = async () => {
+    while (nextIdx < projects.length) {
+      const idx = nextIdx++;
+      const proj = projects[idx];
+      const projRef = proj.identifier || String(proj.id);
+      const res = await client.fetchIssues({
+        ...filter,
+        projectId: projRef,
+        limit: undefined,
+        offset: 0,
+      });
+      for (const issue of res.issues) {
+        if (allowedIdSet.has(issue.project.id) && !deduped.has(issue.id)) {
+          deduped.set(issue.id, issue);
+        }
       }
+      completedProjects++;
+      onProgress?.({
+        fetched: deduped.size,
+        total: Math.max(deduped.size, completedProjects),
+      });
     }
-    onProgress?.({
-      fetched: deduped.size,
-      total: Math.max(deduped.size, idx + 1),
-    });
-  }
+  };
+
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
 
   const merged = Array.from(deduped.values()).sort((a, b) => {
     const tDiff = String(b.updated_on || '').localeCompare(String(a.updated_on || ''));

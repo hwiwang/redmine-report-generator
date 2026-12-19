@@ -1,9 +1,10 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { validateRedmineTargetUrl } from '../src/config/security.js';
+import { assertSafeResolvedHost, safeEqualString, validateRedmineTargetUrl } from '../src/config/security.js';
 import { RedmineClient } from '../src/redmine/client.js';
 import { createApp } from '../src/server/index.js';
+import { SessionStore } from '../src/server/session.js';
 
 interface MockUserRecord {
   id: number;
@@ -583,5 +584,197 @@ describe('Dual Auth, Cross-Site Manager RBAC, SSRF Guard, Session Isolation & PW
       headers: { Cookie: cookieA },
     });
     expect(afterLogoutMeta.status).toBe(401);
+  });
+
+  it('defends against DNS rebinding SSRF, enforces security headers, header-auth toggle, auth rate limit, and session cap', async () => {
+    // 1. DNS Rebinding guard (assertSafeResolvedHost)
+    const blockEnv = { BLOCK_PRIVATE_NETWORKS: 'true', ALLOWED_REDMINE_HOSTS: '*' };
+    await expect(
+      assertSafeResolvedHost('https://rebind-test.invalid', blockEnv, async () => [
+        { address: ['127', '0', '0', '1'].join('.'), family: 4 },
+      ])
+    ).rejects.toThrow(/内网或本机地址/);
+
+    await expect(
+      assertSafeResolvedHost('https://metadata-test.invalid', blockEnv, async () => [
+        { address: ['169', '254', '169', '254'].join('.'), family: 4 },
+      ])
+    ).rejects.toThrow(/内网或本机地址/);
+
+    await expect(
+      assertSafeResolvedHost('https://public-test.invalid', blockEnv, async () => [
+        { address: ['93', '184', '216', '34'].join('.'), family: 4 },
+      ])
+    ).resolves.toBe('https://public-test.invalid');
+
+    // Explicit allowlist bypasses private DNS check
+    await expect(
+      assertSafeResolvedHost(
+        'https://internal-redmine.corp',
+        { BLOCK_PRIVATE_NETWORKS: 'true', ALLOWED_REDMINE_HOSTS: 'internal-redmine.corp' },
+        async () => [{ address: ['10', '0', '0', '5'].join('.'), family: 4 }]
+      )
+    ).resolves.toBe('https://internal-redmine.corp');
+
+    // 2. Security headers & minimized /api/health + authenticated /api/system/stats
+    const healthRes = await fetch(`${appBaseUrl}/api/health`);
+    expect(healthRes.status).toBe(200);
+    expect(healthRes.headers.get('x-powered-by')).toBeNull();
+    expect(healthRes.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(healthRes.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(healthRes.headers.get('x-frame-options')).toBe('SAMEORIGIN');
+    expect(healthRes.headers.get('permissions-policy')).toContain('camera=()');
+    expect(await healthRes.json()).toEqual({ status: 'ok' });
+
+    const unauthStats = await fetch(`${appBaseUrl}/api/system/stats`);
+    expect(unauthStats.status).toBe(401);
+
+    // 3. ALLOW_HEADER_AUTH=false and PLUGIN_SHARED_SECRET enforcement
+    const origAllowHeader = process.env.ALLOW_HEADER_AUTH;
+    const origPluginSecret = process.env.PLUGIN_SHARED_SECRET;
+    try {
+      process.env.ALLOW_HEADER_AUTH = 'false';
+      const blockedHeaderRes = await fetch(`${appBaseUrl}/api/metadata`, {
+        headers: {
+          'X-Redmine-URL': mockRedmineUrl,
+          'X-Redmine-API-Key': 'admin-key',
+        },
+      });
+      expect(blockedHeaderRes.status).toBe(403);
+
+      process.env.ALLOW_HEADER_AUTH = 'true';
+      process.env.PLUGIN_SHARED_SECRET = 'top-secret-plugin-token';
+      const wrongSecretRes = await fetch(`${appBaseUrl}/api/metadata`, {
+        headers: {
+          'X-Redmine-URL': mockRedmineUrl,
+          'X-Redmine-API-Key': 'admin-key',
+          'X-Plugin-Secret': 'wrong-token',
+        },
+      });
+      expect(wrongSecretRes.status).toBe(403);
+
+      const validSecretRes = await fetch(`${appBaseUrl}/api/system/stats`, {
+        headers: {
+          'X-Redmine-URL': mockRedmineUrl,
+          'X-Redmine-API-Key': 'admin-key',
+          'X-Plugin-Secret': 'top-secret-plugin-token',
+        },
+      });
+      expect(validSecretRes.status).toBe(200);
+      const statsBody = await validSecretRes.json();
+      expect(statsBody.jobs).toBeDefined();
+      expect(statsBody.pdfBrowser).toBeDefined();
+    } finally {
+      if (origAllowHeader === undefined) delete process.env.ALLOW_HEADER_AUTH;
+      else process.env.ALLOW_HEADER_AUTH = origAllowHeader;
+      if (origPluginSecret === undefined) delete process.env.PLUGIN_SHARED_SECRET;
+      else process.env.PLUGIN_SHARED_SECRET = origPluginSecret;
+    }
+
+    // 4. Auth endpoint sliding-window rate limit (429 + Retry-After)
+    const origRateMax = process.env.AUTH_RATE_LIMIT_MAX;
+    const rateApp = createApp();
+    const rateServer = rateApp.listen(0, ['127', '0', '0', '1'].join('.'));
+    await new Promise<void>((resolve) => rateServer.once('listening', () => resolve()));
+    const ratePort = (rateServer.address() as AddressInfo).port;
+    const rateBaseUrl = `http://${['127', '0', '0', '1'].join('.')}:${ratePort}`;
+    try {
+      process.env.AUTH_RATE_LIMIT_MAX = '2';
+      const payload = JSON.stringify({
+        url: mockRedmineUrl,
+        authType: 'apiKey',
+        apiKey: 'admin-key',
+      });
+      const r1 = await fetch(`${rateBaseUrl}/api/auth/test`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+      });
+      const r2 = await fetch(`${rateBaseUrl}/api/auth/test`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+      });
+      const r3 = await fetch(`${rateBaseUrl}/api/auth/test`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+      });
+      expect(r1.status).toBe(200);
+      expect(r2.status).toBe(200);
+      expect(r3.status).toBe(429);
+      expect(Number(r3.headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
+    } finally {
+      if (origRateMax === undefined) delete process.env.AUTH_RATE_LIMIT_MAX;
+      else process.env.AUTH_RATE_LIMIT_MAX = origRateMax;
+      await new Promise<void>((resolve) => rateServer.close(() => resolve()));
+    }
+
+    // 5. Cross-origin redirect strips auth headers & blocks redirect to private network when enabled
+    let targetSeenAuth: string | undefined;
+    let targetSeenApiKey: string | undefined;
+    const loopback = ['127', '0', '0', '1'].join('.');
+    const targetSrv = http.createServer((req, res) => {
+      targetSeenAuth = req.headers.authorization;
+      targetSeenApiKey = req.headers['x-redmine-api-key'] as string | undefined;
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
+      res.end(PNG_1X1);
+    });
+    await new Promise<void>((resolve) => targetSrv.listen(0, loopback, () => resolve()));
+    const targetPort = (targetSrv.address() as AddressInfo).port;
+    const targetUrl = `http://${loopback}:${targetPort}/file.png`;
+
+    const redirectSrv = http.createServer((_req, res) => {
+      res.writeHead(302, { Location: targetUrl });
+      res.end();
+    });
+    await new Promise<void>((resolve) => redirectSrv.listen(0, loopback, () => resolve()));
+    const redirectPort = (redirectSrv.address() as AddressInfo).port;
+    const redirectBaseUrl = `http://${loopback}:${redirectPort}`;
+
+    try {
+      const client = new RedmineClient(redirectBaseUrl, { type: 'apiKey', apiKey: 'secret-key-xyz' }, { maxRetries: 0 });
+      const downloaded = await client.downloadBinary('/attachments/download/1/file.png');
+      expect(downloaded.length).toBe(PNG_1X1.length);
+      expect(targetSeenAuth).toBeUndefined();
+      expect(targetSeenApiKey).toBeUndefined();
+
+      // With BLOCK_PRIVATE_NETWORKS=true, redirecting to loopback must be blocked with 403
+      const origBlock = process.env.BLOCK_PRIVATE_NETWORKS;
+      try {
+        process.env.BLOCK_PRIVATE_NETWORKS = 'true';
+        await expect(client.downloadBinary('/attachments/download/1/file.png')).rejects.toThrow(/内网或本机地址/);
+      } finally {
+        if (origBlock === undefined) delete process.env.BLOCK_PRIVATE_NETWORKS;
+        else process.env.BLOCK_PRIVATE_NETWORKS = origBlock;
+      }
+    } finally {
+      await new Promise<void>((resolve) => targetSrv.close(() => resolve()));
+      await new Promise<void>((resolve) => redirectSrv.close(() => resolve()));
+    }
+
+    // 6. SessionStore maxSessions eviction & safeEqualString
+    expect(safeEqualString('abc123', 'abc123')).toBe(true);
+    expect(safeEqualString('abc123', 'abc124')).toBe(false);
+    expect(safeEqualString('short', 'much-longer')).toBe(false);
+
+    const store = new SessionStore(60_000, 2);
+    const dummyAuthCtx = {
+      user: { id: 1, login: 'u', admin: true },
+      isAdmin: true,
+      allowedRoleNames: ['Manager'],
+      allowedProjectIds: [],
+      allowedProjectIdentifiers: [],
+      allowedProjects: [],
+      actualRoleNames: [],
+    };
+    const s1 = store.create({ redmineUrl: mockRedmineUrl, auth: { type: 'apiKey', apiKey: 'k1' }, authContext: dummyAuthCtx });
+    s1.lastAccessAt = Date.now() - 10_000;
+    const s2 = store.create({ redmineUrl: mockRedmineUrl, auth: { type: 'apiKey', apiKey: 'k2' }, authContext: dummyAuthCtx });
+    const s3 = store.create({ redmineUrl: mockRedmineUrl, auth: { type: 'apiKey', apiKey: 'k3' }, authContext: dummyAuthCtx });
+    expect(store.size()).toBe(2);
+    expect(store.get(s1.id)).toBeNull();
+    expect(store.get(s2.id)).not.toBeNull();
+    expect(store.get(s3.id)).not.toBeNull();
   });
 });

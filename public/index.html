@@ -8,11 +8,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Redmine Report" />
-  <title>通用 Redmine 工程报告平台 / Universal Redmine Report Studio</title>
+  <title>通用 Redmine 工程报告平台</title>
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="apple-touch-icon" href="/icons/icon-192.png" />
   <link rel="icon" href="/icons/icon-192.png" type="image/png" />
-  <link rel="stylesheet" href="/styles.css?v=20261218b" />
+  <link rel="stylesheet" href="/styles.css?v=20261218h" />
 </head>
 <body>
   <!-- Unauthenticated Security Gate (shown by default until verified by backend session) -->
@@ -22,7 +22,6 @@
         <div class="topbar-brand">
           <div>
             <h1>通用 Redmine 工程报告平台</h1>
-            <p>Universal Redmine Engineering Report Studio</p>
           </div>
         </div>
         <a
@@ -54,30 +53,30 @@
           <input type="hidden" id="gateConnIdInput" />
           <div class="field-row">
             <div class="field">
-              <label for="gateNameInput">显示名称 / Name (可选)</label>
-              <input id="gateNameInput" type="text" placeholder="如：Production Redmine" />
+              <label for="gateNameInput">显示名称 (可选)</label>
+              <input id="gateNameInput" type="text" placeholder="如：生产环境 Redmine" />
             </div>
             <div class="field">
-              <label for="gateUrlInput">Redmine 地址 / Base URL *</label>
+              <label for="gateUrlInput">Redmine 地址 *</label>
               <input id="gateUrlInput" type="url" placeholder="https://redmine.example.com" required />
             </div>
           </div>
 
           <div class="field">
-            <label>登录认证方式 / Authentication</label>
+            <label>登录认证方式</label>
             <div id="gateAuthTypeSwitch" class="segmented-control" role="tablist">
-              <button type="button" class="seg-btn active" data-auth-type="basic">账号密码 / Password</button>
+              <button type="button" class="seg-btn active" data-auth-type="basic">账号密码</button>
               <button type="button" class="seg-btn" data-auth-type="apiKey">API Key</button>
             </div>
           </div>
 
           <div id="gateBasicFields" class="field-row">
             <div class="field">
-              <label for="gateUsernameInput">用户名 / Username *</label>
+              <label for="gateUsernameInput">用户名 *</label>
               <input id="gateUsernameInput" type="text" autocomplete="username" placeholder="输入 Redmine 登录名" />
             </div>
             <div class="field">
-              <label for="gatePasswordInput">密码 / Password *</label>
+              <label for="gatePasswordInput">密码 *</label>
               <input id="gatePasswordInput" type="password" autocomplete="current-password" placeholder="编辑留空可保留本机已存密码" />
             </div>
           </div>
@@ -89,11 +88,11 @@
 
           <div class="field-row">
             <div class="field">
-              <label for="gateCompanyInput">公司抬头 / Company</label>
+              <label for="gateCompanyInput">公司抬头</label>
               <input id="gateCompanyInput" type="text" value="" placeholder="Engineering Co." />
             </div>
             <div class="field">
-              <label for="gateProjectTitleInput">默认项目标题 / Project Title</label>
+              <label for="gateProjectTitleInput">默认项目标题</label>
               <input id="gateProjectTitleInput" type="text" placeholder="留空自动识别" />
             </div>
           </div>
@@ -132,13 +131,13 @@
     <div class="topbar-datasource">
       <label class="ds-label" for="connectionSelect">服务器:</label>
       <select id="connectionSelect" class="ds-select"></select>
-      <button id="btnManageConnections" class="btn btn-secondary btn-sm" type="button">管理实例 / Servers</button>
+      <button id="btnManageConnections" class="btn btn-secondary btn-sm" type="button">管理实例</button>
     </div>
 
     <div class="topbar-actions">
-      <button id="btnToggleConfig" class="btn btn-secondary" type="button">隐藏配置栏 / Hide Config</button>
-      <button id="btnGenerateTop" class="btn btn-primary" type="button">生成并导出报告 / Generate Report</button>
-      <button id="btnLogout" class="btn btn-secondary btn-sm" type="button">退出登录 / Logout</button>
+      <button id="btnToggleConfig" class="btn btn-secondary" type="button">隐藏配置栏</button>
+      <button id="btnGenerateTop" class="btn btn-primary" type="button">生成并导出报告</button>
+      <button id="btnLogout" class="btn btn-secondary btn-sm" type="button">退出</button>
     </div>
   </header>
 
@@ -147,7 +146,7 @@
     <section class="filter-bar" id="filterBar">
       <div class="filter-bar-header">
         <div class="filter-title-group">
-          <h2>数据筛选 / Redmine Filters</h2>
+          <h2>数据筛选</h2>
           <span class="matched-badge" id="matchedBadge">匹配 - 条</span>
           <span class="loading-indicator hidden" id="loadingIndicator">
             <span class="spinner"></span>
@@ -155,19 +154,15 @@
           </span>
         </div>
         <div class="filter-actions">
-          <label class="auto-refresh-label" title="勾选后显示当前实例所有项目的全部自定义字段，否则仅显示当前项目/类型启用的字段">
-            <input id="showAllFieldsToggle" type="checkbox" />
-            <span>显示全站字段</span>
-          </label>
-          <button id="btnToggleAdvanced" class="btn btn-ghost" type="button">收起自定义筛选</button>
+          <button id="btnToggleAdvanced" class="btn btn-ghost" type="button">高级筛选</button>
           <label class="auto-refresh-label" title="开启后下拉选择立即查询，输入框停止输入后自动查询">
             <input id="autoRefreshToggle" type="checkbox" checked />
-            <span>修改即自动刷新</span>
+            <span>自动刷新</span>
           </label>
-          <button id="btnResetFilter" class="btn btn-outline" type="button">重置 / Reset</button>
+          <button id="btnResetFilter" class="btn btn-outline" type="button">重置</button>
           <button id="btnApplyFilter" class="btn btn-apply" type="button">
             <span class="dirty-dot hidden" id="dirtyDot"></span>
-            <span>确定 / 查询</span>
+            <span>查询</span>
           </button>
         </div>
       </div>
@@ -175,107 +170,110 @@
       <!-- Row 1: Core Filters -->
       <div class="filter-grid-primary">
         <div class="field">
-          <label for="projectSelect">项目 / Project</label>
-          <select id="projectSelect"><option value="">全部项目 / All Projects</option></select>
+          <label for="projectSelect">项目</label>
+          <select id="projectSelect"><option value="">全部项目</option></select>
         </div>
         <div class="field">
-          <label for="querySelect">已保存查询 / Saved Query</label>
-          <select id="querySelect"><option value="">不使用预设查询 / None</option></select>
+          <label for="querySelect">预设查询</label>
+          <select id="querySelect"><option value="">不使用</option></select>
         </div>
         <div class="field">
-          <label for="statusSelect">状态 / Status</label>
+          <label for="statusSelect">状态</label>
           <select id="statusSelect">
-            <option value="*">全部状态 / All (*)</option>
-            <option value="open">未关闭 / Open</option>
-            <option value="closed">已关闭 / Closed</option>
+            <option value="*">全部状态</option>
+            <option value="open">未关闭</option>
+            <option value="closed">已关闭</option>
           </select>
         </div>
         <div class="field">
-          <label for="trackerSelect">跟踪标签 / Tracker</label>
-          <select id="trackerSelect"><option value="">全部 / All</option></select>
+          <label for="trackerSelect">类型</label>
+          <select id="trackerSelect"><option value="">全部</option></select>
         </div>
         <div class="field">
-          <label for="prioritySelect">优先级 / Priority</label>
-          <select id="prioritySelect"><option value="">全部 / All</option></select>
+          <label for="prioritySelect">优先级</label>
+          <select id="prioritySelect"><option value="">全部</option></select>
         </div>
         <div class="field">
-          <label for="issueIdsInput">指定编号 / Issue IDs</label>
+          <label for="issueIdsInput">指定编号</label>
           <input id="issueIdsInput" type="text" placeholder="如 934,932 或 17854" />
         </div>
       </div>
 
-      <!-- Row 2: Project-Scoped Custom Fields & Date Range -->
-      <div id="advancedFilterRow" class="advanced-filter-row">
-        <div id="customFiltersContainer" class="filter-grid-advanced"></div>
-        <div class="date-range-inline">
-          <div class="field">
-            <label for="createdFrom">创建起 / Created From</label>
-            <input id="createdFrom" type="date" />
-          </div>
-          <div class="field">
-            <label for="createdTo">创建止 / Created To</label>
-            <input id="createdTo" type="date" />
+      <!-- Row 2: Project-Scoped Custom Fields & Date Range (Collapsed by Default) -->
+      <div id="advancedFilterRow" class="advanced-filter-row hidden">
+        <div class="advanced-filter-toolbar">
+          <span class="advanced-filter-title">自定义字段与创建日期</span>
+          <label class="auto-refresh-label auto-refresh-label-sm" title="勾选后显示当前实例所有项目的全部自定义字段，否则仅显示当前项目/类型启用的字段">
+            <input id="showAllFieldsToggle" type="checkbox" />
+            <span>显示全站字段</span>
+          </label>
+        </div>
+        <div class="advanced-filter-body">
+          <div id="customFiltersContainer" class="filter-grid-advanced"></div>
+          <div class="date-range-inline">
+            <div class="field">
+              <label for="createdFrom">创建起</label>
+              <input id="createdFrom" type="date" />
+            </div>
+            <div class="field">
+              <label for="createdTo">创建止</label>
+              <input id="createdTo" type="date" />
+            </div>
           </div>
         </div>
       </div>
 
       <!-- Row 3: Active Filter Chips -->
       <div id="activeChipsBar" class="chips-bar hidden">
-        <span class="chips-label">已生效筛选:</span>
+        <span class="chips-label">已生效:</span>
         <div id="activeChipsList" class="chips-list"></div>
         <button id="btnClearAllChips" class="btn-link" type="button">清空全部</button>
       </div>
     </section>
-
-    <!-- Export Progress Banner -->
-    <div class="export-status-bar hidden" id="exportStatusBar">
-      <div class="progress-header">
-        <strong id="progressText">准备中...</strong>
-        <span id="progressPct">0%</span>
-      </div>
-      <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
-      <div class="download-links" id="downloadLinks"></div>
-    </div>
 
     <!-- Main Workbench Grid -->
     <main class="workbench" id="workbench">
       <section class="preview-column">
         <div class="tabs-bar">
           <div class="tabs">
-            <button class="tab-btn active" data-tab="dataTab" type="button">数据预览与列配置 / Data Preview</button>
-            <button class="tab-btn" data-tab="layoutTab" type="button">报告排版预览 / Layout Preview</button>
-            <button class="tab-btn" data-tab="designerTab" type="button">模板设计器 / Template Designer</button>
-          </div>
-          <div class="layout-controls">
-            <span class="matched-badge hidden" id="designerActiveBadge">未启用（使用默认模板）</span>
-            <label class="inline-select-label" for="layoutLimitSelect">
-              <span>明细预览</span>
-              <select id="layoutLimitSelect" class="select-sm">
-                <option value="20" selected>前 20 条</option>
-                <option value="50">前 50 条</option>
-                <option value="all">全部记录</option>
-              </select>
-            </label>
-            <button id="btnRefreshLayout" class="btn btn-outline btn-sm" type="button">刷新排版预览</button>
+            <button class="tab-btn active" data-tab="dataTab" type="button">数据表 (Excel) 设置 / 预览</button>
+            <button class="tab-btn" data-tab="reportTab" type="button">报告 (Word / PDF) 设置 / 预览</button>
           </div>
         </div>
 
         <div id="dataTab" class="tab-panel active">
           <div class="kpi-strip" id="kpiStrip">
-            <div class="kpi-card"><span>匹配总数 / Matched</span><strong id="kpiMatched">-</strong></div>
-            <div class="kpi-card"><span>当前页条数 / Page Rows</span><strong id="kpiPreviewed">-</strong></div>
-            <div class="kpi-card"><span>含图片记录 / With Photos</span><strong id="kpiWithPhotos">-</strong></div>
-            <div class="kpi-card"><span>累计图片数 / Total Photos</span><strong id="kpiTotalPhotos">-</strong></div>
+            <div class="kpi-card"><span>匹配总数</span><strong id="kpiMatched">-</strong></div>
+            <div class="kpi-card"><span>当前页条数</span><strong id="kpiPreviewed">-</strong></div>
+            <div class="kpi-card"><span>含图片记录</span><strong id="kpiWithPhotos">-</strong></div>
+            <div class="kpi-card"><span>累计图片数</span><strong id="kpiTotalPhotos">-</strong></div>
           </div>
 
-          <details class="columns-box">
-            <summary>自定义台账导出列 / Customize Export Columns</summary>
+          <div class="excel-settings-bar">
+            <div class="field">
+              <label for="excelTemplateSelect">Excel 报表模板</label>
+              <select id="excelTemplateSelect">
+                <option value="default">默认双 Sheet 台账 (汇总统计 + 明细台账)</option>
+              </select>
+            </div>
+            <div class="field hidden" id="unitProjectField">
+              <label for="unitProjectInput">单位工程名称 (留空则按 Unit 自动提取)</label>
+              <input id="unitProjectInput" type="text" placeholder="如：101/102/201（留空自动汇总）" />
+            </div>
+          </div>
+
+          <details class="columns-box" id="excelColumnsBox">
+            <summary>
+              <span>自定义台账导出列</span>
+              <span id="excelColumnsFixedHint" class="excel-fixed-hint hidden">（当前模板已固定列结构，此项不生效）</span>
+            </summary>
             <div id="columnsGrid" class="columns-grid"></div>
           </details>
 
           <div class="table-toolbar">
             <span id="tableRangeInfo" class="table-range-info">显示 0 条 / 共 0 条</span>
             <div class="pagination-controls">
+              <button id="btnRefreshData" class="btn btn-outline btn-sm" type="button">刷新数据</button>
               <select id="pageSizeSelect" class="select-sm">
                 <option value="50" selected>每页 50 条</option>
                 <option value="100">每页 100 条</option>
@@ -301,9 +299,9 @@
                     <th>类型</th>
                     <th>状态</th>
                     <th>等级</th>
-                    <th>主题 / Subject</th>
-                    <th>自定义属性 / Custom Fields</th>
-                    <th>图片槽位 / Photo Slots</th>
+                    <th>主题</th>
+                    <th>自定义属性</th>
+                    <th>图片槽位</th>
                     <th>责任人</th>
                   </tr>
                 </thead>
@@ -315,162 +313,198 @@
           </div>
         </div>
 
-        <div id="layoutTab" class="tab-panel">
-          <div class="iframe-container">
-            <div id="layoutLoading" class="loading-overlay hidden">
-              <span class="spinner"></span>
-              <span>正在渲染报告排版预览...</span>
+        <div id="reportTab" class="tab-panel">
+          <div class="report-subbar">
+            <div class="report-subbar-left">
+              <div class="report-subtabs" role="tablist">
+                <button class="report-subtab-btn active" data-report-mode="preview" type="button">排版预览</button>
+                <button class="report-subtab-btn" data-report-mode="designer" type="button">模板设计器</button>
+              </div>
+              <span class="matched-badge" id="designerActiveBadge">未启用（使用默认模板）</span>
             </div>
-            <iframe id="previewIframe" class="preview-iframe" title="Report Preview"></iframe>
-          </div>
-        </div>
-
-        <div id="designerTab" class="tab-panel">
-          <div class="designer-toolbar">
-            <div class="designer-toolbar-left">
-              <label class="auto-refresh-label designer-enable-pill">
-                <input id="useDesignerLayoutToggle" type="checkbox" />
-                <span>启用设计器模板驱动 PDF &amp; Word</span>
+            <div class="layout-controls" id="reportPreviewControls">
+              <span class="layout-preview-meta hidden" id="layoutPreviewMeta"></span>
+              <label class="inline-select-label" for="layoutLimitSelect">
+                <span>明细预览</span>
+                <select id="layoutLimitSelect" class="select-sm">
+                  <option value="20" selected>前 20 条</option>
+                  <option value="50">前 50 条</option>
+                  <option value="all">全部记录</option>
+                </select>
               </label>
-              <span class="dt-sep">起步版式:</span>
-              <button type="button" class="btn btn-outline btn-sm" data-starter="standard">标准双图对比</button>
-              <button type="button" class="btn btn-outline btn-sm" data-starter="compact">紧凑三列卡片</button>
-              <button type="button" class="btn btn-outline btn-sm" data-starter="checklist">一题一页检查单</button>
-            </div>
-            <div class="designer-toolbar-right">
-              <button id="btnDesignerAddRow" type="button" class="btn btn-outline btn-sm">+ 加一行</button>
-              <button id="btnDesignerImportJson" type="button" class="btn btn-outline btn-sm">导入 JSON</button>
-              <button id="btnDesignerExportJson" type="button" class="btn btn-outline btn-sm">导出 JSON</button>
-              <input id="designerImportFile" type="file" accept=".json" class="hidden" />
-              <button id="btnDesignerSavePreset" type="button" class="btn btn-outline btn-sm">保存为方案</button>
-              <button id="btnDesignerPreview" type="button" class="btn btn-apply btn-sm">立即排版预览 →</button>
+              <button id="btnRefreshLayout" class="btn btn-outline btn-sm" type="button">刷新排版</button>
             </div>
           </div>
 
-          <div class="designer-page-bar">
-            <label class="compact-check-chip"><input id="dShowCover" type="checkbox" checked /><span>封面页</span></label>
-            <label class="compact-check-chip"><input id="dShowCoverSig" type="checkbox" checked /><span>封面签字栏</span></label>
-            <label class="compact-check-chip"><input id="dShowSummary" type="checkbox" checked /><span>统计汇总页</span></label>
-            <label class="compact-check-chip"><input id="dShowCardHeader" type="checkbox" checked /><span>卡片标题栏</span></label>
-            <label class="compact-check-chip"><input id="dShowCardBadges" type="checkbox" checked /><span>状态徽章</span></label>
-            <label class="inline-select-label">
-              <span>明细分页</span>
-              <select id="dCardPageMode" class="select-sm">
-                <option value="flow">流式连续排布</option>
-                <option value="one-per-page">一题一页 (独立检查单)</option>
-              </select>
-            </label>
-            <label class="inline-select-label">
-              <span>纸张方向</span>
-              <select id="dOrientation" class="select-sm">
-                <option value="portrait">A4 纵向</option>
-                <option value="landscape">A4 横向</option>
-              </select>
-            </label>
-            <label class="inline-select-label">
-              <span>主题色</span>
-              <input id="dAccentColor" type="color" value="#1b365d" class="color-sm" />
-            </label>
+          <div id="reportPreviewPane" class="report-subpane">
+            <details class="sig-config-box">
+              <summary>封面签字栏配置（仅 Word / PDF 封面生效）</summary>
+              <div class="sig-quick-actions">
+                <button id="btnSigPresetDefault" class="btn btn-outline btn-sm" type="button">编制 / 审核 / 批准</button>
+                <button id="btnSigPresetThreeParty" class="btn btn-outline btn-sm" type="button">施工 / 总包 / 业主</button>
+                <label class="compact-check-chip">
+                  <input id="coverSignAutoFillFirst" type="checkbox" checked />
+                  <span>首栏自动填入编制人与日期</span>
+                </label>
+              </div>
+              <div class="sig-fields-row">
+                <div class="field">
+                  <label for="coverSig1Input">第 1 栏标题</label>
+                  <input id="coverSig1Input" type="text" value="编制 / Prepared By" />
+                </div>
+                <div class="field">
+                  <label for="coverSig2Input">第 2 栏标题</label>
+                  <input id="coverSig2Input" type="text" value="审核 / Reviewed By" />
+                </div>
+                <div class="field">
+                  <label for="coverSig3Input">第 3 栏标题</label>
+                  <input id="coverSig3Input" type="text" value="批准 / Approved By" />
+                </div>
+              </div>
+            </details>
+
+            <div class="iframe-container">
+              <div id="layoutLoading" class="loading-overlay hidden">
+                <span class="spinner"></span>
+                <span>正在渲染报告排版预览...</span>
+              </div>
+              <iframe id="previewIframe" class="preview-iframe" title="Report Preview"></iframe>
+            </div>
           </div>
 
-          <div class="designer-studio">
-            <aside class="designer-palette-wrap">
-              <div class="designer-col-title">字段与组件库 (拖拽到画布或点 +)</div>
-              <div id="designerPalette" class="designer-palette"></div>
-            </aside>
-            <section class="designer-canvas-wrap">
-              <div class="designer-col-title">单条问题卡片排版画布 (12列网格 · 支持跨行/换序拖拽)</div>
-              <div id="designerCanvas" class="designer-canvas"></div>
-            </section>
-            <aside class="designer-inspector-wrap">
-              <div id="designerInspector" class="designer-inspector"></div>
-            </aside>
+          <div id="reportDesignerPane" class="report-subpane hidden">
+            <div class="designer-toolbar">
+              <div class="designer-toolbar-left">
+                <label class="auto-refresh-label designer-enable-pill">
+                  <input id="useDesignerLayoutToggle" type="checkbox" />
+                  <span>启用设计器模板驱动 PDF &amp; Word</span>
+                </label>
+                <span class="dt-sep">起步版式:</span>
+                <button type="button" class="btn btn-outline btn-sm" data-starter="standard">标准双图对比</button>
+                <button type="button" class="btn btn-outline btn-sm" data-starter="compact">紧凑三列卡片</button>
+                <button type="button" class="btn btn-outline btn-sm" data-starter="checklist">一题一页检查单</button>
+              </div>
+              <div class="designer-toolbar-right">
+                <button id="btnDesignerAddRow" type="button" class="btn btn-outline btn-sm">+ 加一行</button>
+                <button id="btnDesignerImportJson" type="button" class="btn btn-outline btn-sm">导入 JSON</button>
+                <button id="btnDesignerExportJson" type="button" class="btn btn-outline btn-sm">导出 JSON</button>
+                <input id="designerImportFile" type="file" accept=".json" class="hidden" />
+                <button id="btnDesignerSavePreset" type="button" class="btn btn-outline btn-sm">保存为方案</button>
+                <button id="btnDesignerPreview" type="button" class="btn btn-apply btn-sm">立即排版预览 →</button>
+              </div>
+            </div>
+
+            <div class="designer-page-bar">
+              <label class="compact-check-chip"><input id="dShowCover" type="checkbox" checked /><span>封面页</span></label>
+              <label class="compact-check-chip"><input id="dShowCoverSig" type="checkbox" checked /><span>封面签字栏</span></label>
+              <label class="compact-check-chip"><input id="dShowSummary" type="checkbox" checked /><span>统计汇总页</span></label>
+              <label class="compact-check-chip"><input id="dShowCardHeader" type="checkbox" checked /><span>卡片标题栏</span></label>
+              <label class="compact-check-chip"><input id="dShowCardBadges" type="checkbox" checked /><span>状态徽章</span></label>
+              <label class="inline-select-label">
+                <span>明细分页</span>
+                <select id="dCardPageMode" class="select-sm">
+                  <option value="flow">流式连续排布</option>
+                  <option value="one-per-page">一题一页 (独立检查单)</option>
+                </select>
+              </label>
+              <label class="inline-select-label">
+                <span>纸张方向</span>
+                <select id="dOrientation" class="select-sm">
+                  <option value="portrait">A4 纵向</option>
+                  <option value="landscape">A4 横向</option>
+                </select>
+              </label>
+              <label class="inline-select-label">
+                <span>主题色</span>
+                <input id="dAccentColor" type="color" value="#1b365d" class="color-sm" />
+              </label>
+            </div>
+
+            <div class="designer-studio">
+              <aside class="designer-palette-wrap">
+                <div class="designer-col-title">字段与组件库 (拖拽到画布或点 +)</div>
+                <div id="designerPalette" class="designer-palette"></div>
+              </aside>
+              <section class="designer-canvas-wrap">
+                <div class="designer-col-title">单条问题卡片排版画布 (12列网格 · 支持跨行/换序拖拽)</div>
+                <div id="designerCanvas" class="designer-canvas"></div>
+              </section>
+              <aside class="designer-inspector-wrap">
+                <div id="designerInspector" class="designer-inspector"></div>
+              </aside>
+            </div>
           </div>
         </div>
       </section>
 
-      <!-- Right Collapsible Config Sidebar -->
+      <!-- Right Collapsible Global Config Sidebar -->
       <aside class="config-sidebar" id="configSidebar">
         <section class="panel">
-          <h2>1. 报告方案与抬头 / Preset &amp; Title</h2>
+          <div class="panel-heading-row">
+            <h2>1. 方案与标题</h2>
+            <span class="scope-tag">通用</span>
+          </div>
           <div class="field">
-            <label for="presetSelect">已保存报告方案 / Report Preset</label>
+            <label for="presetSelect">已保存方案</label>
             <select id="presetSelect"></select>
           </div>
           <div class="preset-actions">
             <button id="btnSavePreset" class="btn btn-outline btn-sm" type="button">保存方案</button>
             <button id="btnSaveAsPreset" class="btn btn-outline btn-sm" type="button">另存为新方案</button>
-            <button id="btnDeletePreset" class="btn btn-outline btn-sm hidden" type="button">删除</button>
             <button id="btnExportPresets" class="btn btn-outline btn-sm" type="button">导出 JSON</button>
             <button id="btnImportPresets" class="btn btn-outline btn-sm" type="button">导入 JSON</button>
+            <button id="btnDeletePreset" class="btn btn-danger-outline btn-sm btn-span-2 hidden" type="button">删除当前方案</button>
             <input id="presetImportFile" type="file" accept=".json" class="hidden" />
           </div>
           <div class="field">
-            <label for="titleZhInput">中文主标题 / Title (ZH)</label>
+            <label for="titleZhInput">中文主标题</label>
             <input id="titleZhInput" type="text" />
           </div>
           <div class="field">
-            <label for="titleEnInput">英文副标题 / Title (EN)</label>
+            <label for="titleEnInput">英文副标题</label>
             <input id="titleEnInput" type="text" />
           </div>
           <div class="field">
-            <label for="subtitleFieldSelect">报告说明 / Subtitle</label>
+            <label for="subtitleFieldSelect">报告说明</label>
             <select id="subtitleFieldSelect">
-              <option value="">手动输入 / Custom Text</option>
-              <option value="project" data-field-label="项目 / Project">字段：项目 / Project (自动提取)</option>
-              <option value="tracker" data-field-label="类型 / Tracker">字段：类型 / Tracker (自动提取)</option>
-              <option value="assignedTo" data-field-label="责任人 / Assignee">字段：责任人 / Assignee (自动提取)</option>
+              <option value="">手动输入</option>
+              <option value="project" data-field-label="项目 / Project">字段：项目 (自动提取)</option>
+              <option value="tracker" data-field-label="类型 / Tracker">字段：类型 (自动提取)</option>
+              <option value="assignedTo" data-field-label="责任人 / Assignee">字段：责任人 (自动提取)</option>
             </select>
             <input id="subtitleInput" type="text" class="mt-6" placeholder="输入自定义报告说明" />
             <div id="subtitleDynamicHint" class="field-hint hidden"></div>
           </div>
-          <details class="sig-config-box">
-            <summary>封面签字栏配置 / Cover Signatures</summary>
-            <div class="sig-quick-actions">
-              <button id="btnSigPresetDefault" class="btn btn-outline btn-sm" type="button">编制 / 审核 / 批准</button>
-              <button id="btnSigPresetThreeParty" class="btn btn-outline btn-sm" type="button">施工 / 总包 / 业主</button>
-            </div>
-            <div class="field">
-              <label for="coverSig1Input">第 1 栏标题 / Column 1</label>
-              <input id="coverSig1Input" type="text" value="编制 / Prepared By" />
-            </div>
-            <div class="field">
-              <label for="coverSig2Input">第 2 栏标题 / Column 2</label>
-              <input id="coverSig2Input" type="text" value="审核 / Reviewed By" />
-            </div>
-            <div class="field">
-              <label for="coverSig3Input">第 3 栏标题 / Column 3</label>
-              <input id="coverSig3Input" type="text" value="批准 / Approved By" />
-            </div>
-            <label class="checkbox-line">
-              <input id="coverSignAutoFillFirst" type="checkbox" checked />
-              <span>首栏自动填入编制人与日期</span>
-            </label>
-          </details>
         </section>
 
         <section class="panel">
-          <h2>2. 图片槽位与统计 / Media &amp; Stats</h2>
+          <div class="panel-heading-row">
+            <h2>2. 图片槽位与统计</h2>
+            <span class="scope-tag">通用</span>
+          </div>
           <div class="field">
-            <label>图片槽位 / Dynamic Photo Slots</label>
+            <label>图片槽位</label>
             <div id="mediaSlotsGrid" class="compact-check-list"></div>
           </div>
           <div class="field">
-            <label>附加汇总统计 / Summary Breakdowns</label>
+            <label>附加汇总统计</label>
             <div id="statDimensionsGrid" class="compact-check-list"></div>
           </div>
         </section>
 
         <section class="panel">
-          <h2>3. 分组与导出设置 / Grouping &amp; Export</h2>
+          <div class="panel-heading-row">
+            <h2>3. 分组与导出范围</h2>
+            <span class="scope-tag">通用</span>
+          </div>
           <div class="field">
-            <label for="groupBySelect">分组维度 / Group By</label>
+            <label for="groupBySelect">分组维度</label>
             <select id="groupBySelect">
-              <option value="none">不分组 / None</option>
-              <option value="project">项目 / Project</option>
-              <option value="tracker">类型 / Tracker</option>
-              <option value="status">状态 / Status</option>
-              <option value="priority">优先级 / Priority</option>
+              <option value="none">不分组</option>
+              <option value="project">项目</option>
+              <option value="tracker">类型</option>
+              <option value="status">状态</option>
+              <option value="priority">优先级</option>
             </select>
           </div>
           <label class="checkbox-line">
@@ -479,20 +513,10 @@
           </label>
           <label class="checkbox-line">
             <input id="includeJournals" type="checkbox" />
-            <span>包含历史处理记录 / Include Journals</span>
+            <span>包含历史处理记录</span>
           </label>
           <div class="field">
-            <label for="excelTemplateSelect">Excel 报表模板 / Excel Template</label>
-            <select id="excelTemplateSelect">
-              <option value="default">默认双 Sheet 台账 (汇总统计 + 明细台账)</option>
-            </select>
-          </div>
-          <div class="field hidden" id="unitProjectField">
-            <label for="unitProjectInput">单位工程名称 (留空则按 Unit 自动提取)</label>
-            <input id="unitProjectInput" type="text" placeholder="如：101/102/201（留空自动汇总）" />
-          </div>
-          <div class="field">
-            <label>导出格式 / Export Formats</label>
+            <label>导出格式</label>
             <div class="format-checks">
               <label class="checkbox-chip"><input type="checkbox" name="format" value="xlsx" checked /> Excel (.xlsx)</label>
               <label class="checkbox-chip"><input type="checkbox" name="format" value="docx" checked /> Word (.docx)</label>
@@ -500,10 +524,6 @@
             </div>
           </div>
         </section>
-
-        <div class="sidebar-cta">
-          <button id="btnGenerate" class="btn btn-primary btn-block" type="button">生成并导出报告 / Generate Report</button>
-        </div>
       </aside>
     </main>
   </div>
@@ -512,7 +532,7 @@
   <div id="connectionModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-header">
-        <h3>Redmine 数据源管理 / Server Connections</h3>
+        <h3>Redmine 数据源管理</h3>
         <button id="btnCloseConnModal" class="btn btn-ghost btn-sm" type="button">关闭 ×</button>
       </div>
       <div class="modal-body">
@@ -530,27 +550,27 @@
           </div>
           <input type="hidden" id="connIdInput" />
           <div class="field">
-            <label for="connNameInput">显示名称 / Name</label>
-            <input id="connNameInput" type="text" placeholder="如：Production Redmine" required />
+            <label for="connNameInput">显示名称</label>
+            <input id="connNameInput" type="text" placeholder="如：生产环境 Redmine" required />
           </div>
           <div class="field">
-            <label for="connUrlInput">Redmine 地址 / Base URL</label>
+            <label for="connUrlInput">Redmine 地址</label>
             <input id="connUrlInput" type="url" placeholder="https://redmine.example.com" required />
           </div>
           <div class="field">
-            <label>登录认证方式 / Authentication</label>
+            <label>登录认证方式</label>
             <div id="connAuthTypeSwitch" class="segmented-control" role="tablist">
-              <button type="button" class="seg-btn active" data-auth-type="basic">账号密码 / Password</button>
+              <button type="button" class="seg-btn active" data-auth-type="basic">账号密码</button>
               <button type="button" class="seg-btn" data-auth-type="apiKey">API Key</button>
             </div>
           </div>
           <div id="connBasicFields" class="field-row">
             <div class="field">
-              <label for="connUsernameInput">用户名 / Username</label>
+              <label for="connUsernameInput">用户名</label>
               <input id="connUsernameInput" type="text" autocomplete="username" placeholder="输入 Redmine 登录名" />
             </div>
             <div class="field">
-              <label for="connPasswordInput">密码 / Password</label>
+              <label for="connPasswordInput">密码</label>
               <input id="connPasswordInput" type="password" autocomplete="current-password" placeholder="编辑留空保留原密码" />
             </div>
           </div>
@@ -560,17 +580,17 @@
           </div>
           <div class="field-row">
             <div class="field">
-              <label for="connCompanyInput">公司抬头 / Company</label>
+              <label for="connCompanyInput">公司抬头</label>
               <input id="connCompanyInput" type="text" placeholder="Engineering Co." />
             </div>
             <div class="field">
-              <label for="connProjectTitleInput">默认项目标题 / Project Title</label>
-              <input id="connProjectTitleInput" type="text" placeholder="Project Name" />
+              <label for="connProjectTitleInput">默认项目标题</label>
+              <input id="connProjectTitleInput" type="text" placeholder="留空自动识别" />
             </div>
           </div>
           <label class="checkbox-line">
             <input id="connDefaultInput" type="checkbox" />
-            <span>设为默认服务器 / Set as Default</span>
+            <span>设为默认服务器</span>
           </label>
           <label class="checkbox-line">
             <input id="connSessionOnlyInput" type="checkbox" />
@@ -578,15 +598,45 @@
           </label>
           <div id="connTestResult" class="conn-test-result hidden"></div>
           <div class="conn-form-actions">
-            <button id="btnTestConn" class="btn btn-outline" type="button">测试连接 / Test</button>
-            <button id="btnSaveConn" class="btn btn-apply" type="submit">保存并连接 / Save</button>
+            <button id="btnTestConn" class="btn btn-outline" type="button">测试连接</button>
+            <button id="btnSaveConn" class="btn btn-apply" type="submit">保存并连接</button>
           </div>
         </form>
       </div>
     </div>
   </div>
 
-  <script src="/designer.js?v=20261218b"></script>
-  <script src="/app.js?v=20261218b"></script>
+  <!-- Export Progress & Download Modal -->
+  <div id="exportModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="exportModalTitle">
+    <div class="modal-card export-modal-card">
+      <div class="modal-header">
+        <h3 id="exportModalTitle">报告生成与导出</h3>
+        <button id="btnCloseExportBar" class="btn btn-ghost btn-sm modal-close-light" type="button" title="关闭窗口">关闭 ×</button>
+      </div>
+      <div class="export-modal-body">
+        <div class="export-status-bar" id="exportStatusBar">
+          <div class="progress-header">
+            <strong id="progressText">准备中...</strong>
+            <span id="progressPct">0%</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+          <div class="download-links" id="downloadLinks"></div>
+        </div>
+      </div>
+      <div class="export-modal-footer">
+        <span id="exportModalHint" class="export-modal-hint">生成完成后可直接点击上方按钮下载报告</span>
+        <button id="btnCloseExportFooter" class="btn btn-outline btn-sm" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Background Export Restore Pill (shown when modal is closed while exporting or ready) -->
+  <button id="exportFloatingPill" class="export-floating-pill hidden" type="button" title="点击重新打开报告导出窗口">
+    <span class="pill-dot" aria-hidden="true"></span>
+    <span id="exportFloatingText">正在生成报告...</span>
+  </button>
+
+  <script src="/designer.js?v=20261218h"></script>
+  <script type="module" src="/app.js?v=20261218h"></script>
 </body>
 </html>

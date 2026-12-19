@@ -7,6 +7,7 @@ Redmine::Plugin.register :redmine_engineering_report do
   settings default: {
     'engine_url' => 'http://127.0.0.1:3100',
     'public_redmine_url' => '',
+    'plugin_shared_secret' => '',
     'default_excel_template' => 'sancha-siding'
   }, partial: 'settings/engineering_report_settings'
 end

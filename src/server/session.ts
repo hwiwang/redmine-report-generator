@@ -1,8 +1,13 @@
 import crypto from 'node:crypto';
 import type { Request } from 'express';
-import { ManagerAuthContext, RedmineAuth } from '../redmine/types.js';
+import { ManagerAuthContext, RedmineAuth, RedmineMetadata } from '../redmine/types.js';
 
 export const SESSION_COOKIE_NAME = 'rrs_session';
+
+export interface CachedMetadataEntry {
+  data: RedmineMetadata;
+  expiresAt: number;
+}
 
 export interface UserSession {
   id: string;
@@ -12,6 +17,8 @@ export interface UserSession {
   projectTitle?: string;
   authContext: ManagerAuthContext;
   authorizedAttachmentIds: Set<number>;
+  metadataCache?: CachedMetadataEntry;
+  metadataInFlight?: Promise<RedmineMetadata>;
   createdAt: number;
   lastAccessAt: number;
 }
@@ -27,17 +34,43 @@ export interface CreateSessionInput {
 export class SessionStore {
   private readonly sessions = new Map<string, UserSession>();
   public readonly ttlMs: number;
+  public readonly maxSessions: number;
   private readonly sweepTimer: ReturnType<typeof setInterval>;
 
-  constructor(ttlMs?: number) {
+  constructor(ttlMs?: number, maxSessions?: number) {
     const envHours = Number(process.env.SESSION_TTL_HOURS || 8);
     const defaultMs = (Number.isFinite(envHours) && envHours > 0 ? envHours : 8) * 3600 * 1000;
     this.ttlMs = ttlMs && ttlMs > 0 ? ttlMs : defaultMs;
+
+    const envMax = Number(process.env.MAX_SESSIONS || 1000);
+    const defaultMax = Number.isFinite(envMax) && envMax > 0 ? Math.floor(envMax) : 1000;
+    this.maxSessions = maxSessions && maxSessions > 0 ? Math.floor(maxSessions) : defaultMax;
+
     this.sweepTimer = setInterval(() => this.sweep(), Math.min(this.ttlMs, 15 * 60 * 1000));
     this.sweepTimer.unref();
   }
 
+  public size(): number {
+    return this.sessions.size;
+  }
+
   public create(input: CreateSessionInput): UserSession {
+    if (this.sessions.size >= this.maxSessions) {
+      this.sweep();
+    }
+    while (this.sessions.size >= this.maxSessions) {
+      let oldestId: string | null = null;
+      let oldestAccess = Infinity;
+      for (const [sid, sess] of this.sessions.entries()) {
+        if (sess.lastAccessAt < oldestAccess) {
+          oldestAccess = sess.lastAccessAt;
+          oldestId = sid;
+        }
+      }
+      if (!oldestId) break;
+      this.sessions.delete(oldestId);
+    }
+
     const id = crypto.randomBytes(32).toString('hex');
     const now = Date.now();
     const session: UserSession = {

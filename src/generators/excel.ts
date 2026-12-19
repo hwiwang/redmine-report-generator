@@ -6,6 +6,12 @@ import { readAssetText } from '../config/runtime-paths.js';
 import { getIssueFieldValue } from '../redmine/normalizer.js';
 import { ProcessedImage, ReportDataset, StatBucket } from '../redmine/types.js';
 import { generateGroupedExcelReport } from './excel-grouped.js';
+import {
+  EXCEL_MAX_ROW_HEIGHT_PT,
+  estimateTextLines,
+  sanitizeExcelText,
+  stripHtmlToPlainText,
+} from './excel-utils.js';
 
 interface ExcelStyleConfig {
   fontFamily: string;
@@ -117,6 +123,14 @@ export async function generateExcelReport(
   // === SHEET 1: Summary ===
   const summarySheet = workbook.addWorksheet('汇总统计 Summary', {
     views: [{ showGridLines: true }],
+    pageSetup: {
+      paperSize: 9, // A4
+      orientation: 'portrait',
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+      margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.25, footer: 0.25 },
+    },
   });
   summarySheet.columns = [
     { width: 32 },
@@ -214,6 +228,15 @@ export async function generateExcelReport(
   // === SHEET 2: Issue Register ===
   const regSheet = workbook.addWorksheet('明细台账 Issue Register', {
     views: [{ state: 'frozen', ySplit: 1 }],
+    pageSetup: {
+      paperSize: 9, // A4
+      orientation: 'landscape',
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+      printTitlesRow: '1:1',
+      margins: { left: 0.25, right: 0.25, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 },
+    },
   });
 
   const textColumns = dataset.columns.map((c) => ({
@@ -262,15 +285,38 @@ export async function generateExcelReport(
     ? Math.max(36, Math.round(style.imageCell.maxHeightPx * 0.75 + 14))
     : 26;
 
+  const imageIdByAttachment = new Map<number, number>();
+  const getOrAddImageId = (img: ProcessedImage): number => {
+    const existing = imageIdByAttachment.get(img.attachmentId);
+    if (existing !== undefined) return existing;
+    const id = workbook.addImage({
+      buffer: img.thumb.buffer as unknown as ExcelJS.Buffer,
+      extension: 'jpeg',
+    });
+    imageIdByAttachment.set(img.attachmentId, id);
+    return id;
+  };
+
   let currentRowNum = 2;
   for (let iIdx = 0; iIdx < dataset.issues.length; iIdx++) {
     const issue = dataset.issues[iIdx];
     const rowValues: Record<string, string | number> = {};
+    let maxLines = 1;
+
     for (const tc of textColumns) {
       if (tc.key === 'id') {
         rowValues[tc.key] = issue.id;
       } else {
-        rowValues[tc.key] = getIssueFieldValue(issue, tc.key);
+        let val = getIssueFieldValue(issue, tc.key);
+        if ((tc.key === 'description' || tc.key === 'latestNotes') && /<[^>]+>/.test(val)) {
+          val = stripHtmlToPlainText(val);
+        }
+        const safeVal = sanitizeExcelText(val);
+        rowValues[tc.key] = safeVal;
+        if (safeVal) {
+          const lines = estimateTextLines(safeVal, tc.width);
+          if (lines > maxLines) maxLines = lines;
+        }
       }
     }
 
@@ -283,7 +329,11 @@ export async function generateExcelReport(
 
     const row = regSheet.addRow(rowValues);
     const rowHasImage = issue.mediaSlots.some((s) => s.hasImage);
-    row.height = rowHasImage ? imageRowHeightPt : 28;
+    const textDrivenPt = Math.min(260, Math.ceil(maxLines * 14.5 + 10));
+    row.height = Math.min(
+      EXCEL_MAX_ROW_HEIGHT_PT,
+      rowHasImage ? Math.max(imageRowHeightPt, textDrivenPt) : Math.max(28, textDrivenPt)
+    );
 
     allColumns.forEach((col, cIdx) => {
       const cell = row.getCell(cIdx + 1);
@@ -320,10 +370,7 @@ export async function generateExcelReport(
     // Embed thumbnails for each dynamic media slot column
     const embedSlot = (img: ProcessedImage | null | undefined, col0: number) => {
       if (!img || !img.thumb.buffer || img.thumb.buffer.length === 0) return;
-      const imageId = workbook.addImage({
-        buffer: img.thumb.buffer as unknown as ExcelJS.Buffer,
-        extension: 'jpeg',
-      });
+      const imageId = getOrAddImageId(img);
       const dims = fitIntoBox(
         img.thumb.width,
         img.thumb.height,

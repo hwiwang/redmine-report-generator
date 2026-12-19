@@ -1,10 +1,18 @@
-const CACHE_NAME = 'rrs-shell-v2';
+const CACHE_NAME = 'rrs-shell-v4';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
   '/styles.css',
   '/app.js',
   '/designer.js',
+  '/js/state.js',
+  '/js/api.js',
+  '/js/storage.js',
+  '/js/metadata.js',
+  '/js/preview.js',
+  '/js/presets.js',
+  '/js/export.js',
+  '/js/auth.js',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
