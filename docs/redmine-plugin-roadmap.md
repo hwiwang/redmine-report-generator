@@ -25,10 +25,10 @@
 ## 2. 鉴权与安全边界
 
 - 插件服务端调用报告引擎时透传：`X-Redmine-URL`、`X-Redmine-API-Key`（`User.current.api_key`）与 `X-Plugin-Secret`。
-- 当报告引擎开启 `ALLOW_HEADER_AUTH=true`、配置了匹配的 `PLUGIN_SHARED_SECRET` 且 `PLUGIN_TRUST_REDMINE_PERMISSIONS=true`（默认）时：
-  - 引擎信任插件的 Redmine 角色权限检查（允许非 `Manager` 角色在授权后导出）；
-  - 数据可见性仍严格受调用用户自己的 `User.current.api_key` 限制，Redmine 原生仅返回该用户有权访问的项目和问题。
-- 若未配置 `PLUGIN_SHARED_SECRET` 或显式设置 `PLUGIN_TRUST_REDMINE_PERMISSIONS=false`，引擎将自动回退到原有的 `Manager / admin` 角色校验；Web 浏览器登录会话（Cookie）门禁不受影响。
+- 当报告引擎配置了 `PLUGIN_SHARED_SECRET`（授权码）时：
+  - 插件接入**仅通过授权码校验**（校验失败计入滑动窗口限流并返回 `403`/`429`），无需额外配置 `ALLOW_HEADER_AUTH`、来源 IP 白名单或将插件 Redmine 域名加入 `ALLOWED_REDMINE_HOSTS`，天然可与公网 Web/PWA 并存；
+  - 默认 `PLUGIN_TRUST_REDMINE_PERMISSIONS=true`，信任插件的 Redmine 角色权限检查，数据可见性仍严格受调用用户自己的 `User.current.api_key` 限制。
+- 若未配置 `PLUGIN_SHARED_SECRET`：`ALLOW_HEADER_AUTH=false` 时拒绝无授权码的 Header 透传；公网 Web/PWA 浏览器登录（Cookie）始终受 `ALLOWED_REDMINE_HOSTS`、`BLOCK_PRIVATE_NETWORKS` 与 `Manager` 角色校验保护。
 
 ## 3. API 调用契约（插件 → 报告引擎）
 

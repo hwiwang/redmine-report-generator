@@ -41,10 +41,8 @@ docker compose up -d
 | :--- | :--- | :--- | :--- |
 | **安全加固** | `ALLOWED_REDMINE_HOSTS` | `redmine.example.com` | 允许接入的 Redmine 主机白名单（支持逗号分隔、`*.domain.com`、`host:port`） |
 | | `BLOCK_PRIVATE_NETWORKS` | `true` | 拦截未显式列入白名单的内网/回环/云元数据 IP（含 DNS 解析校验防 DNS Rebinding） |
-| | `ALLOW_HEADER_AUTH` | `false` | 可与公网 PWA 并存：联动 Redmine 插件时设为 `true`，并务必配置强随机 `PLUGIN_SHARED_SECRET` |
-| | `PLUGIN_SHARED_SECRET` | *(空)* | 开启 Header 鉴权时建议配置，要求插件请求携带匹配的 `X-Plugin-Secret`（失败尝试受速率限制保护） |
-| | `PLUGIN_ALLOWED_IPS` | *(空)* | 可选：仅限制插件 Header 通道允许的来源 IP/CIDR（逗号分隔，如 `203.0.113.10`）；完全不影响公网 PWA 浏览器用户 |
-| | `TRUST_PROXY_HOPS` | `1` | Express `trust proxy` 跳数（单层 Nginx/Caddy/Cloudflared 填 `1`，双层 CDN+Nginx 填 `2`） |
+| | `ALLOW_HEADER_AUTH` | `false` | 仅在未配置 `PLUGIN_SHARED_SECRET` 时生效；公网保持 `false` 防止无授权码调用 |
+| | `PLUGIN_SHARED_SECRET` | *(空)* | 插件授权码：只需配置这一项即可与公网 Web/PWA 并存，插件不受 IP 或域名白名单限制（校验失败受限流保护） |
 | | `PLUGIN_TRUST_REDMINE_PERMISSIONS` | `true` | 当 `PLUGIN_SHARED_SECRET` 校验通过时，信任 Redmine 插件原生角色权限检查（数据仍受用户 API Key 隔离）；未配置共享密钥时仍执行 `Manager` 校验 |
 | | `AUTH_RATE_LIMIT_MAX` / `WINDOW_MS` | `20` / `60000` | 单 IP 登录与连接测试接口的滑动窗口限流（`0` 表示禁用） |
 | | `SESSION_TTL_HOURS` / `MAX_SESSIONS` | `8` / `1000` | 服务端内存会话空闲有效期与最大活跃会话上限 |

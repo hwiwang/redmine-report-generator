@@ -25,15 +25,13 @@
 
 ### 1. 配置报告引擎 Sidecar
 
-在报告引擎 `deploy/.env` 中设置：
+在报告引擎 `deploy/.env` 中只需设置一个强随机授权码：
 
 ```env
-ALLOW_HEADER_AUTH=true
 PLUGIN_SHARED_SECRET=<自定义高强度随机密钥>
-PLUGIN_TRUST_REDMINE_PERMISSIONS=true
 ```
 
-重启报告引擎容器，确保 `GET http://report-engine:3100/api/health` 返回 `{"status":"ok"}`。
+即可同时支持「公网 Web/PWA」与「Redmine 插件」并存，无需再配置 `ALLOW_HEADER_AUTH`、来源 IP 白名单或域名白名单。重启报告引擎容器，确保 `GET http://report-engine:3100/api/health` 返回 `{"status":"ok"}`。
 
 ### 2. 复制插件并执行数据库迁移
 
@@ -56,4 +54,4 @@ bundle exec rake redmine:plugins:migrate RAILS_ENV=production
    - 为需要导出的角色勾选 **导出工程报告**。
    - 为需要管理项目模板的角色勾选 **管理工程报告模板**（`admin` 自动拥有全部权限）。
 
-> **安全说明**：当引擎与插件同时配置相同的 `PLUGIN_SHARED_SECRET` 且开启 `PLUGIN_TRUST_REDMINE_PERMISSIONS=true` 时，引擎将信任插件的角色权限检查，并继续使用当前用户自己的 `User.current.api_key` 确保 Redmine 原生数据可见性隔离。未配置共享密钥时，引擎将自动回退为原有 `Manager / admin` 角色校验。
+> **安全说明**：插件接入仅需配置与报告引擎一致的 `PLUGIN_SHARED_SECRET` 授权码（失败尝试受限流保护），数据可见性仍严格受当前用户自己的 `User.current.api_key` 隔离；公网 Web/PWA 登录仍保持原有域名白名单与 `Manager` 角色校验。

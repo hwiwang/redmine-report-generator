@@ -5,7 +5,7 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { listExcelTemplates } from '../config/excel-templates.js';
 import { loadReportProfiles } from '../config/profiles.js';
-import { assertSafeResolvedHost, isPluginClientIpAllowed, safeEqualString } from '../config/security.js';
+import { assertSafeResolvedHost, safeEqualString, validateBasicHttpUrl } from '../config/security.js';
 import { getPdfBrowserStats, renderReportHtml } from '../generators/pdf.js';
 import { FormatFailure, GeneratedFileEntry, runReportPipeline } from '../generators/pipeline.js';
 import {
@@ -250,6 +250,7 @@ interface AuthorizedContext {
   companyName?: string;
   projectTitle?: string;
   isHeaderAuth: boolean;
+  skipHostAllowlist: boolean;
 }
 
 export interface ServerConfig {
@@ -455,6 +456,7 @@ export function createApiRouter(config: ServerConfig): Router {
         companyName: session.companyName,
         projectTitle: session.projectTitle,
         isHeaderAuth: false,
+        skipHostAllowlist: false,
       };
     }
 
@@ -465,40 +467,50 @@ export function createApiRouter(config: ServerConfig): Router {
     const headerPass = req.header('X-Redmine-Password');
 
     if (headerUrl && (headerKey || (headerUser && headerPass))) {
-      const allowHeaderAuth = String(process.env.ALLOW_HEADER_AUTH ?? 'true').trim().toLowerCase() !== 'false';
-      if (!allowHeaderAuth) {
-        throw new HttpError(403, '服务器已禁用 Header 透传鉴权（ALLOW_HEADER_AUTH=false），请通过 Web 登录会话访问。');
-      }
-
-      const clientIp = req.ip || req.socket?.remoteAddress || '';
-      if (!isPluginClientIpAllowed(clientIp)) {
-        throw new HttpError(403, '当前来源 IP 不在插件允许白名单内 (PLUGIN_ALLOWED_IPS)。');
-      }
-
       const expectedPluginSecret = process.env.PLUGIN_SHARED_SECRET?.trim();
-      let hasVerifiedPluginSecret = false;
+      const auth: RedmineAuth = headerKey
+        ? { type: 'apiKey', apiKey: headerKey }
+        : { type: 'basic', username: headerUser!, password: headerPass! };
+
+      // When PLUGIN_SHARED_SECRET is configured, authorize plugin calls solely by the
+      // shared auth code (no ALLOW_HEADER_AUTH toggle, no IP allowlist, no host allowlist).
       if (expectedPluginSecret) {
         const providedSecret = req.header('X-Plugin-Secret')?.trim() || '';
         if (!providedSecret || !safeEqualString(providedSecret, expectedPluginSecret)) {
           if (res) {
             checkAuthRateLimit(req, res);
           }
-          throw new HttpError(403, '插件共享密钥校验失败（X-Plugin-Secret 无效）。');
+          throw new HttpError(403, '插件授权码校验失败（X-Plugin-Secret 无效）。');
         }
-        hasVerifiedPluginSecret = true;
+
+        const redmineUrl = validateBasicHttpUrl(headerUrl);
+        const client = new RedmineClient(redmineUrl, auth, { skipHostAllowlist: true });
+        const trustPluginPermissions =
+          String(process.env.PLUGIN_TRUST_REDMINE_PERMISSIONS ?? 'true').trim().toLowerCase() !== 'false';
+        const authContext = trustPluginPermissions
+          ? await verifyPluginUserAccess(client)
+          : await verifyManagerAccess(client);
+        return {
+          session: null,
+          redmineUrl,
+          auth,
+          authContext,
+          companyName: req.header('X-Company-Name')?.trim() || config.companyName,
+          projectTitle: req.header('X-Project-Title')?.trim() || config.projectTitle,
+          isHeaderAuth: true,
+          skipHostAllowlist: true,
+        };
+      }
+
+      // Fallback legacy header-auth path when no PLUGIN_SHARED_SECRET is configured
+      const allowHeaderAuth = String(process.env.ALLOW_HEADER_AUTH ?? 'true').trim().toLowerCase() !== 'false';
+      if (!allowHeaderAuth) {
+        throw new HttpError(403, '服务器已禁用无授权码的 Header 透传鉴权（ALLOW_HEADER_AUTH=false），请配置 PLUGIN_SHARED_SECRET 或通过 Web 登录会话访问。');
       }
 
       const redmineUrl = await assertSafeResolvedHost(headerUrl);
-      const auth: RedmineAuth = headerKey
-        ? { type: 'apiKey', apiKey: headerKey }
-        : { type: 'basic', username: headerUser!, password: headerPass! };
       const client = new RedmineClient(redmineUrl, auth);
-      const trustPluginPermissions =
-        String(process.env.PLUGIN_TRUST_REDMINE_PERMISSIONS ?? 'true').trim().toLowerCase() !== 'false';
-      const authContext =
-        hasVerifiedPluginSecret && trustPluginPermissions
-          ? await verifyPluginUserAccess(client)
-          : await verifyManagerAccess(client);
+      const authContext = await verifyManagerAccess(client);
       return {
         session: null,
         redmineUrl,
@@ -507,6 +519,7 @@ export function createApiRouter(config: ServerConfig): Router {
         companyName: req.header('X-Company-Name')?.trim() || config.companyName,
         projectTitle: req.header('X-Project-Title')?.trim() || config.projectTitle,
         isHeaderAuth: true,
+        skipHostAllowlist: false,
       };
     }
 
@@ -666,7 +679,7 @@ export function createApiRouter(config: ServerConfig): Router {
   router.get('/metadata', async (req: Request, res: Response, next) => {
     try {
       const ctx = await resolveAuthorizedContext(req, res);
-      const client = new RedmineClient(ctx.redmineUrl, ctx.auth);
+      const client = new RedmineClient(ctx.redmineUrl, ctx.auth, { skipHostAllowlist: ctx.skipHostAllowlist });
       const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
       const metadata = await getSessionMetadata(ctx, client, forceRefresh);
       const allowedIdSet = new Set(ctx.authContext.allowedProjectIds);
@@ -715,7 +728,7 @@ export function createApiRouter(config: ServerConfig): Router {
       }
 
       const variant = req.query.variant === 'thumb' ? 'thumb' : 'medium';
-      const client = new RedmineClient(ctx.redmineUrl, ctx.auth);
+      const client = new RedmineClient(ctx.redmineUrl, ctx.auth, { skipHostAllowlist: ctx.skipHostAllowlist });
       const mediaService = new MediaService(client, config.cacheDir);
       const result = await mediaService.getAttachmentVariant(attachmentId, variant);
       res.setHeader('Content-Type', result.contentType);
@@ -739,7 +752,7 @@ export function createApiRouter(config: ServerConfig): Router {
         ? 0
         : Math.min(Math.max(Number.isInteger(Number(rawPageSize)) && Number(rawPageSize) > 0 ? Number(rawPageSize) : 50, 1), 200);
 
-      const client = new RedmineClient(ctx.redmineUrl, ctx.auth);
+      const client = new RedmineClient(ctx.redmineUrl, ctx.auth, { skipHostAllowlist: ctx.skipHostAllowlist });
       const fetchFilter: ReportFilter = showAll
         ? { ...filter, limit: undefined, offset: 0 }
         : { ...filter, limit: pageSize, offset: (page - 1) * pageSize };
@@ -841,7 +854,7 @@ export function createApiRouter(config: ServerConfig): Router {
         preparedBy: parsed.options.preparedBy || ctx.authContext.user.name || ctx.authContext.user.login,
       };
 
-      const client = new RedmineClient(ctx.redmineUrl, ctx.auth);
+      const client = new RedmineClient(ctx.redmineUrl, ctx.auth, { skipHostAllowlist: ctx.skipHostAllowlist });
       const mediaService = new MediaService(client, config.cacheDir);
       const [metadata, fetched] = await Promise.all([
         getSessionMetadata(ctx, client),
@@ -972,7 +985,8 @@ export function createApiRouter(config: ServerConfig): Router {
               redmineUrl: ctx.redmineUrl,
               auth: ctx.auth,
               authContext: ctx.authContext,
-              getMetadata: () => getSessionMetadata(ctx, new RedmineClient(ctx.redmineUrl, ctx.auth)),
+              skipHostAllowlist: ctx.skipHostAllowlist,
+              getMetadata: () => getSessionMetadata(ctx, new RedmineClient(ctx.redmineUrl, ctx.auth, { skipHostAllowlist: ctx.skipHostAllowlist })),
               cacheDir: config.cacheDir,
               outputDir: jobOutputDir,
             },

@@ -50,6 +50,7 @@ export interface PipelineDeps {
   /** Optional pre-fetched or session-cached metadata provider to avoid redundant Redmine API calls */
   metadata?: RedmineMetadata;
   getMetadata?: () => Promise<RedmineMetadata>;
+  skipHostAllowlist?: boolean;
   cacheDir: string;
   outputDir: string;
 }
@@ -183,7 +184,9 @@ export async function runReportPipeline(
   onProgress?: (ev: ProgressEvent) => void
 ): Promise<PipelineResult> {
   const effectiveAuth: RedmineAuth = deps.auth ?? { type: 'apiKey', apiKey: deps.apiKey ?? '' };
-  const client = new RedmineClient(deps.redmineUrl, effectiveAuth);
+  const client = new RedmineClient(deps.redmineUrl, effectiveAuth, {
+    skipHostAllowlist: deps.skipHostAllowlist,
+  });
   const mediaService = new MediaService(client, deps.cacheDir);
 
   onProgress?.({ stage: 'fetching', percent: 5, message: '正在获取 Redmine 元数据与筛选记录...' });

@@ -148,8 +148,8 @@ server {
 | | `CORS_ALLOWED_ORIGINS` | *(空)* | 跨源白名单；留空表示仅允许同源访问。 |
 | | `SESSION_TTL_HOURS` / `MAX_SESSIONS` | `8` / `1000` | 服务端内存会话空闲超时时间（小时）与最大活跃会话上限（超限自动 LRU 淘汰）。 |
 | | `FORCE_SECURE_COOKIE` | `false` (`docker-compose` 默认 `true`) | 强制在 `rrs_session` Cookie 上添加 `Secure` 属性（HTTPS 反代下建议开启）。 |
-| | `ALLOW_HEADER_AUTH` / `PLUGIN_SHARED_SECRET` | `true` (`docker-compose` 默认 `false`) / *(空)* | 控制是否允许 `X-Redmine-*` Header 透传鉴权；**可与公网 Web/PWA 并存**，联动插件时设为 `true` 并配置强随机共享密钥（校验 `X-Plugin-Secret`，失败受限流保护）。 |
-| | `PLUGIN_ALLOWED_IPS` / `TRUST_PROXY_HOPS` | *(空)* / `1` | 可选：仅限制插件 Header 通道允许的来源 IP/CIDR（不影响公网 PWA 浏览器用户），`TRUST_PROXY_HOPS` 控制反代跳数。 |
+| | `PLUGIN_SHARED_SECRET` | *(空)* | 插件授权码：只需配置此项即可与公网 Web/PWA 并存，插件仅凭 `X-Plugin-Secret` 接入（不受 IP/域名白名单限制，失败受限流保护）。 |
+| | `ALLOW_HEADER_AUTH` | `true` (`docker-compose` 默认 `false`) | 仅在未设置 `PLUGIN_SHARED_SECRET` 时生效；公网部署保持 `false` 以防无授权码的 Header 透传。 |
 | | `PLUGIN_TRUST_REDMINE_PERMISSIONS` | `true` | 当 `PLUGIN_SHARED_SECRET` 校验通过时，信任 Redmine 插件原生角色权限检查（数据仍由调用用户自己的 API Key 隔离）；未配置共享密钥时仍执行 `Manager` 校验。 |
 | | `AUTH_RATE_LIMIT_MAX` / `AUTH_RATE_LIMIT_WINDOW_MS` | `20` / `60000` | 单 IP 登录与连接测试接口的滑动窗口限流（`0` 表示禁用）。 |
 | **缓存与网络** | `REDMINE_FETCH_TIMEOUT_MS` / `DOWNLOAD_TIMEOUT_MS` | `20000` / `60000` | Redmine JSON 接口与二进制附件下载超时（毫秒）。 |
@@ -173,7 +173,7 @@ server {
    ```bash
    bundle exec rake redmine:plugins:migrate RAILS_ENV=production
    ```
-3. 在报告引擎 `.env` 中开启 `ALLOW_HEADER_AUTH=true`、配置强随机 `PLUGIN_SHARED_SECRET` 并保持 `PLUGIN_TRUST_REDMINE_PERMISSIONS=true`。
+3. 在报告引擎 `.env` 中仅需配置一个强随机授权码 `PLUGIN_SHARED_SECRET`（即可与公网 Web/PWA 并存，插件不受 IP / 域名白名单限制）。
 4. 在「管理 → 插件 → Redmine Engineering Report Exporter → 配置 → 基础配置」中填入报告引擎地址（例如 `http://report-engine:3100`）和相同的 `PLUGIN_SHARED_SECRET`。
 5. 在「管理 → 角色和权限」的「问题跟踪」模块下按需勾选 **导出工程报告 (`export_engineering_reports`)** 与 **管理工程报告模板 (`manage_engineering_report_templates`)**（`admin` 自动拥有全部权限）。
 

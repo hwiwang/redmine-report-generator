@@ -1,4 +1,4 @@
-import { assertSafeResolvedHost } from '../config/security.js';
+import { assertSafeResolvedHost, validateBasicHttpUrl } from '../config/security.js';
 import { HttpError } from './auth.js';
 import {
   RedmineAttachment,
@@ -29,6 +29,8 @@ export interface RedmineClientOptions {
   maxRetries?: number;
   /** Base backoff delay in ms (default: 300) */
   retryBaseDelayMs?: number;
+  /** Skip ALLOWED_REDMINE_HOSTS / BLOCK_PRIVATE_NETWORKS checks (for authorized plugin secret channel) */
+  skipHostAllowlist?: boolean;
 }
 
 const RETRYABLE_HTTP_STATUS = new Set([408, 429, 500, 502, 503, 504]);
@@ -127,6 +129,7 @@ export class RedmineClient {
   private readonly downloadTimeoutMs: number;
   private readonly maxRetries: number;
   private readonly retryBaseDelayMs: number;
+  private readonly skipHostAllowlist: boolean;
 
   constructor(baseUrl: string, auth: RedmineAuth | string, options?: RedmineClientOptions) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
@@ -147,6 +150,7 @@ export class RedmineClient {
       options?.downloadTimeoutMs ?? parsePositiveIntEnv(process.env.REDMINE_DOWNLOAD_TIMEOUT_MS, 60_000);
     this.maxRetries = options?.maxRetries ?? parsePositiveIntEnv(process.env.REDMINE_FETCH_MAX_RETRIES, 2);
     this.retryBaseDelayMs = options?.retryBaseDelayMs ?? 300;
+    this.skipHostAllowlist = Boolean(options?.skipHostAllowlist);
   }
 
   private get authHeaders(): Record<string, string> {
@@ -205,7 +209,11 @@ export class RedmineClient {
               throw new HttpError(502, `Redmine 重定向次数过多（超过 ${MAX_REDIRECTS} 次）：${currentUrl}`);
             }
             const nextUrl = new URL(location, currentUrl).toString();
-            await assertSafeResolvedHost(nextUrl);
+            if (this.skipHostAllowlist) {
+              validateBasicHttpUrl(nextUrl);
+            } else {
+              await assertSafeResolvedHost(nextUrl);
+            }
             if (!isSameOriginUrl(currentUrl, nextUrl)) {
               currentHeaders = stripSensitiveAuthHeaders(currentHeaders);
             }
@@ -548,7 +556,11 @@ export class RedmineClient {
       : `${this.baseUrl}${url.startsWith('/') ? url : `/${url}`}`;
     const sameOrigin = isSameOriginUrl(this.baseUrl, resolvedUrl);
     if (!sameOrigin) {
-      await assertSafeResolvedHost(resolvedUrl);
+      if (this.skipHostAllowlist) {
+        validateBasicHttpUrl(resolvedUrl);
+      } else {
+        await assertSafeResolvedHost(resolvedUrl);
+      }
     }
     const res = await this.fetchWithRetry(
       resolvedUrl,

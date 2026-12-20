@@ -11,9 +11,9 @@
 </p>
 
 <p>
-  <label for="settings_plugin_shared_secret">插件共享密钥（推荐配置）</label>
+  <label for="settings_plugin_shared_secret">插件授权码 (PLUGIN_SHARED_SECRET)</label>
   <%= password_field_tag 'settings[plugin_shared_secret]', @settings['plugin_shared_secret'], size: 55, autocomplete: 'off', placeholder: '与报告引擎 PLUGIN_SHARED_SECRET 一致' %>
-  <em class="info">请确保报告引擎开启 <code>ALLOW_HEADER_AUTH=true</code> 并配置相同 <code>PLUGIN_SHARED_SECRET</code>。配置后引擎将信任 Redmine 原生「角色和权限」（导出工程报告），数据可见性仍严格受当前用户自己的 API Key 隔离。</em>
+  <em class="info">只需与报告引擎配置相同的 <code>PLUGIN_SHARED_SECRET</code> 授权码即可接入（不受 IP/域名白名单限制，可与公网 PWA 并存）。数据可见性仍严格受当前用户自己的 API Key 隔离。</em>
 </p>
 
 <p>

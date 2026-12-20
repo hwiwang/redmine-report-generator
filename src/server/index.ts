@@ -31,12 +31,7 @@ const STATIC_MIME: Record<string, string> = {
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
-  const rawTrustProxy = process.env.TRUST_PROXY_HOPS;
-  const parsedHops =
-    rawTrustProxy !== undefined && rawTrustProxy.trim() !== '' && Number.isFinite(Number(rawTrustProxy))
-      ? Math.floor(Number(rawTrustProxy))
-      : 1;
-  app.set('trust proxy', parsedHops <= 0 ? false : parsedHops);
+  app.set('trust proxy', 1);
 
   app.use((_req: Request, res: Response, next: NextFunction) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
