@@ -5,6 +5,10 @@ require 'json'
 class EngineeringReportController < ApplicationController
   before_action :require_login
 
+  USER_AGENT = 'RedmineEngineeringReportPlugin/1.0'.freeze
+  OPEN_TIMEOUT = 15
+  DOWNLOAD_READ_TIMEOUT = 300
+
   def export
     unless Setting.rest_api_enabled?
       render json: { error: 'Redmine 管理后台尚未开启 REST API（管理 → 配置 → API → 启用 REST web service）。' }, status: :unprocessable_entity
@@ -64,7 +68,11 @@ class EngineeringReportController < ApplicationController
     job_id = File.basename(params[:job_id].to_s)
     filename = File.basename(params[:filename].to_s)
     headers = params[:job_token].present? ? { 'X-Job-Token' => params[:job_token].to_s } : {}
-    res = get_http("#{engine_url}/api/reports/jobs/#{ERB::Util.url_encode(job_id)}/download/#{ERB::Util.url_encode(filename)}", headers)
+    res = get_http(
+      "#{engine_url}/api/reports/jobs/#{ERB::Util.url_encode(job_id)}/download/#{ERB::Util.url_encode(filename)}",
+      headers,
+      read_timeout: DOWNLOAD_READ_TIMEOUT
+    )
 
     unless res.is_a?(Net::HTTPSuccess)
       render plain: "下载失败 (#{res.code})", status: res.code.to_i
@@ -140,23 +148,31 @@ class EngineeringReportController < ApplicationController
     opts.compact
   end
 
-  def post_json(url, payload, extra_headers = {})
+  def post_json(url, payload, extra_headers = {}, read_timeout: 60)
     uri = URI.parse(url)
     http = Net::HTTP.new(uri.host, uri.port)
     http.use_ssl = uri.scheme == 'https'
-    http.read_timeout = 60
+    http.open_timeout = OPEN_TIMEOUT
+    http.read_timeout = read_timeout
 
-    req = Net::HTTP::Post.new(uri.request_uri, { 'Content-Type' => 'application/json' }.merge(extra_headers))
+    headers = {
+      'Content-Type' => 'application/json',
+      'User-Agent' => USER_AGENT
+    }.merge(extra_headers)
+    req = Net::HTTP::Post.new(uri.request_uri, headers)
     req.body = JSON.generate(payload)
     http.request(req)
   end
 
-  def get_http(url, extra_headers = {})
+  def get_http(url, extra_headers = {}, read_timeout: 120)
     uri = URI.parse(url)
     http = Net::HTTP.new(uri.host, uri.port)
     http.use_ssl = uri.scheme == 'https'
-    http.read_timeout = 120
-    http.request(Net::HTTP::Get.new(uri.request_uri, extra_headers))
+    http.open_timeout = OPEN_TIMEOUT
+    http.read_timeout = read_timeout
+
+    headers = { 'User-Agent' => USER_AGENT }.merge(extra_headers)
+    http.request(Net::HTTP::Get.new(uri.request_uri, headers))
   end
 end
 
