@@ -1,6 +1,8 @@
 Redmine::Plugin.register :redmine_engineering_report do
   name 'Redmine Engineering Report Exporter'
-  author 'Engineering Team'
+  author 'hwi.wang@gmail.com'
+  author_url 'mailto:hwi.wang@gmail.com'
+  url 'https://github.com/hwiwang/redmine-report-generator'
   description 'Export filtered Redmine issues (with custom fields and photos) to Excel, Word, and PDF with custom template management'
   version '2.0.0'
 
@@ -10,6 +12,8 @@ Redmine::Plugin.register :redmine_engineering_report do
     'engine_url' => 'http://127.0.0.1:3100',
     'public_redmine_url' => '',
     'plugin_shared_secret' => '',
+    'company_name' => '',
+    'project_title' => '',
     'default_excel_template' => 'sancha-siding',
     'default_profile' => 'general'
   }, partial: 'settings/engineering_report_settings'

@@ -700,7 +700,7 @@ describe('Plugin Enhancements: Trusted Secret Auth, Raw Query Pass-Through, Sing
     }
   });
 
-  it('uses non-interpolating Ruby heredocs for HTML/CSS starter templates', async () => {
+  it('uses non-interpolating Ruby heredocs for HTML/CSS starter templates and updated plugin metadata', async () => {
     const modelPath = path.resolve(
       process.cwd(),
       'redmine-plugin/redmine_engineering_report/app/models/engineering_report_template.rb'
@@ -710,5 +710,11 @@ describe('Plugin Enhancements: Trusted Secret Auth, Raw Query Pass-Through, Sing
     expect(rubySrc).toContain("css: <<~'CSS'");
     expect(rubySrc).not.toMatch(/<<~HTML\b/);
     expect(rubySrc).not.toMatch(/<<~CSS\b/);
+
+    const initPath = path.resolve(process.cwd(), 'redmine-plugin/redmine_engineering_report/init.rb');
+    const initSrc = await fs.readFile(initPath, 'utf8');
+    expect(initSrc).toContain("author 'hwi.wang@gmail.com'");
+    expect(initSrc).toContain("'company_name' => ''");
+    expect(initSrc).toContain("'project_title' => ''");
   });
 });

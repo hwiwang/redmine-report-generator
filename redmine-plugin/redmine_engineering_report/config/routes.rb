@@ -1,6 +1,7 @@
 Rails.application.routes.draw do
   match 'engineering_report/modal', to: 'engineering_report#modal', via: [:get, :post], as: :engineering_report_modal
   post 'engineering_report/export', to: 'engineering_report#export', as: :engineering_report_export
+  post 'engineering_report/test_connection', to: 'engineering_report#test_connection', as: :engineering_report_test_connection
   get 'engineering_report/status/:job_id', to: 'engineering_report#status', as: :engineering_report_status
   get 'engineering_report/download/:job_id/:filename', to: 'engineering_report#download', as: :engineering_report_download, constraints: { filename: /[^\/]+/ }
 

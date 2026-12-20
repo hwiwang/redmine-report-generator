@@ -4,7 +4,8 @@ require 'json'
 
 class EngineeringReportController < ApplicationController
   before_action :require_login
-  before_action :authorize_export
+  before_action :authorize_export, except: [:test_connection]
+  before_action :require_admin, only: [:test_connection]
 
   USER_AGENT = 'RedmineEngineeringReportPlugin/2.0'.freeze
   OPEN_TIMEOUT = 15
@@ -44,6 +45,73 @@ class EngineeringReportController < ApplicationController
     end
   end
 
+  def test_connection
+    engine_url = params[:engine_url].to_s.strip.sub(%r{/+$}, '')
+    engine_url = plugin_setting('engine_url', '').sub(%r{/+$}, '') if engine_url.blank?
+
+    if engine_url.blank? || engine_url !~ %r{\Ahttps?://}i
+      render json: { ok: false, error: '请输入合法的报告引擎地址（以 http:// 或 https:// 开头）。' }, status: :unprocessable_entity
+      return
+    end
+
+    secret = params[:plugin_shared_secret].to_s.strip
+    secret = plugin_setting('plugin_shared_secret', '') if secret.blank?
+    redmine_url = resolve_redmine_url(params[:public_redmine_url])
+
+    # Step 1: Reachability & health check
+    begin
+      health_res = get_http("#{engine_url}/api/health", {}, read_timeout: 8, open_timeout: 8)
+      unless health_res.is_a?(Net::HTTPSuccess)
+        render json: { ok: false, error: "报告引擎健康检查失败 (HTTP #{health_res.code})，请确认地址正确且服务正在运行。" }
+        return
+      end
+    rescue => e
+      render json: { ok: false, error: "无法连接到报告引擎 (#{engine_url}): #{e.message}" }
+      return
+    end
+
+    # Step 2: Check Redmine REST API & current admin API key
+    unless Setting.rest_api_enabled?
+      render json: { ok: false, error: '报告引擎连通正常，但 Redmine 尚未开启 REST API（管理 → 配置 → API → 启用 REST web service）。' }
+      return
+    end
+
+    api_key = User.current.api_key
+    if api_key.blank?
+      render json: { ok: false, error: '报告引擎连通正常，但无法获取当前管理员的 API Key。' }
+      return
+    end
+
+    # Step 3: Verify auth code + engine-to-Redmine callback connectivity
+    headers = {
+      'X-Redmine-URL' => redmine_url,
+      'X-Redmine-API-Key' => api_key
+    }
+    headers['X-Plugin-Secret'] = secret unless secret.blank?
+
+    begin
+      prof_res = get_http("#{engine_url}/api/profiles", headers, read_timeout: 10, open_timeout: 8)
+      if prof_res.is_a?(Net::HTTPSuccess)
+        parsed = JSON.parse(prof_res.body) rescue {}
+        count = parsed['profiles'].is_a?(Array) ? parsed['profiles'].size : 0
+        render json: {
+          ok: true,
+          profilesCount: count,
+          redmineUrl: redmine_url,
+          message: "连接成功！已识别 #{count} 套报告方案（回连地址：#{redmine_url}）。"
+        }
+      elsif prof_res.code.to_i == 403
+        err_body = (JSON.parse(prof_res.body)['error'] rescue nil)
+        render json: { ok: false, error: "授权码或权限校验失败 (HTTP 403): #{err_body.presence || '请检查插件授权码与报告引擎 PLUGIN_SHARED_SECRET 是否一致。'}" }
+      else
+        err_body = (JSON.parse(prof_res.body)['error'] rescue prof_res.body.to_s[0, 200])
+        render json: { ok: false, error: "引擎回连 Redmine 失败 (HTTP #{prof_res.code}): #{err_body}" }
+      end
+    rescue => e
+      render json: { ok: false, error: "校验授权码或回连 Redmine 异常: #{e.message}" }
+    end
+  end
+
   def export
     unless Setting.rest_api_enabled?
       render json: { error: 'Redmine 管理后台尚未开启 REST API（管理 → 配置 → API → 启用 REST web service）。' }, status: :unprocessable_entity
@@ -57,7 +125,7 @@ class EngineeringReportController < ApplicationController
     end
 
     engine_url = plugin_setting('engine_url', 'http://127.0.0.1:3100').sub(%r{/+$}, '')
-    redmine_url = plugin_setting('public_redmine_url', '').presence || "#{request.base_url}#{Redmine::Utils.relative_url_root}"
+    redmine_url = resolve_redmine_url
 
     payload = {
       filter: build_filter_payload,
@@ -167,6 +235,17 @@ class EngineeringReportController < ApplicationController
     settings[key].presence || fallback
   end
 
+  def resolve_redmine_url(override = nil)
+    explicit = override.to_s.strip.presence || plugin_setting('public_redmine_url', '').presence
+    return explicit.sub(%r{/+$}, '') if explicit
+
+    if Setting.host_name.present?
+      "#{Setting.protocol}://#{Setting.host_name}".sub(%r{/+$}, '')
+    else
+      "#{request.base_url}#{Redmine::Utils.relative_url_root}".sub(%r{/+$}, '')
+    end
+  end
+
   def engine_auth_headers(redmine_url, api_key)
     headers = {
       'X-Redmine-URL' => redmine_url,
@@ -181,7 +260,7 @@ class EngineeringReportController < ApplicationController
     return [FALLBACK_PROFILES, FALLBACK_EXCEL_TEMPLATES, nil] unless Setting.rest_api_enabled? && User.current.api_key.present?
 
     engine_url = plugin_setting('engine_url', 'http://127.0.0.1:3100').sub(%r{/+$}, '')
-    redmine_url = plugin_setting('public_redmine_url', '').presence || "#{request.base_url}#{Redmine::Utils.relative_url_root}"
+    redmine_url = resolve_redmine_url
     headers = engine_auth_headers(redmine_url, User.current.api_key)
 
     profiles = FALLBACK_PROFILES
@@ -315,6 +394,8 @@ class EngineeringReportController < ApplicationController
 
     opts = {
       profileId: params[:profile_id].presence || plugin_setting('default_profile', 'general'),
+      companyName: plugin_setting('company_name', '').presence,
+      projectTitle: plugin_setting('project_title', '').presence,
       titleZh: title_zh,
       titleEn: params[:title_en].presence || "#{project_name} Engineering Report",
       subtitle: params[:subtitle].to_s,

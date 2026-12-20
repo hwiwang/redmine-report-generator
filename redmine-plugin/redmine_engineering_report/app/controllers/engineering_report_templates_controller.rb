@@ -111,7 +111,9 @@ class EngineeringReportTemplatesController < ApplicationController
     end
 
     engine_url = plugin_setting('engine_url', 'http://127.0.0.1:3100').sub(%r{/+$}, '')
-    redmine_url = plugin_setting('public_redmine_url', '').presence || "#{request.base_url}#{Redmine::Utils.relative_url_root}"
+    redmine_url = plugin_setting('public_redmine_url', '').presence ||
+                  (Setting.host_name.present? ? "#{Setting.protocol}://#{Setting.host_name}" : "#{request.base_url}#{Redmine::Utils.relative_url_root}")
+    redmine_url = redmine_url.sub(%r{/+$}, '')
     headers = {
       'X-Redmine-URL' => redmine_url,
       'X-Redmine-API-Key' => User.current.api_key
@@ -122,6 +124,8 @@ class EngineeringReportTemplatesController < ApplicationController
     project_name = @project&.name || Setting.app_title
     single_mode = @template.target_scope == EngineeringReportTemplate::SCOPE_SINGLE_ISSUE
     opts = {
+      companyName: plugin_setting('company_name', '').presence,
+      projectTitle: plugin_setting('project_title', '').presence,
       titleZh: "#{project_name} 模板预览 - #{@template.name}",
       titleEn: "#{project_name} Template Preview",
       groupBy: 'none',
@@ -130,7 +134,7 @@ class EngineeringReportTemplatesController < ApplicationController
       formats: [@template.template_kind == EngineeringReportTemplate::KIND_EXCEL_LAYOUT ? 'xlsx' : 'pdf'],
       orientation: @template.orientation,
       singleIssueMode: single_mode
-    }
+    }.compact
 
     if @template.template_kind == EngineeringReportTemplate::KIND_EXCEL_LAYOUT
       opts[:customExcelLayout] = @template.parsed_json

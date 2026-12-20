@@ -1,19 +1,39 @@
 <p>
-  <label for="settings_engine_url">报告引擎地址 (Sidecar URL)</label>
-  <%= text_field_tag 'settings[engine_url]', @settings['engine_url'], size: 55, placeholder: 'http://127.0.0.1:3100' %>
-  <em class="info">运行 Report Engine 容器或本机服务的内部访问地址（如 http://report-engine:3100 或 http://127.0.0.1:3100）。</em>
+  <label for="settings_engine_url">报告引擎地址</label>
+  <%= text_field_tag 'settings[engine_url]', @settings['engine_url'], size: 50, placeholder: 'https://report.example.com' %>
+  <em class="info">如 <code>https://report.example.com</code> 或 <code>http://127.0.0.1:3100</code></em>
 </p>
 
 <p>
   <label for="settings_public_redmine_url">Redmine 回连地址（可选）</label>
-  <%= text_field_tag 'settings[public_redmine_url]', @settings['public_redmine_url'], size: 55, placeholder: 'https://redmine.example.com/project' %>
-  <em class="info">留空则使用用户当前访问 Redmine 的域名；若报告引擎运行在 Docker 容器内，建议填写引擎可访问到的 Redmine 基准地址（如含子路径 /project）。</em>
+  <%= text_field_tag 'settings[public_redmine_url]', @settings['public_redmine_url'], size: 50, placeholder: '留空自动识别' %>
+  <em class="info">留空自动使用当前 Redmine 站点地址；仅引擎无法通过当前域名回连时填写。</em>
 </p>
 
 <p>
-  <label for="settings_plugin_shared_secret">插件授权码 (PLUGIN_SHARED_SECRET)</label>
-  <%= password_field_tag 'settings[plugin_shared_secret]', @settings['plugin_shared_secret'], size: 55, autocomplete: 'off', placeholder: '与报告引擎 PLUGIN_SHARED_SECRET 一致' %>
-  <em class="info">只需与报告引擎配置相同的 <code>PLUGIN_SHARED_SECRET</code> 授权码即可接入（不受 IP/域名白名单限制，可与公网 PWA 并存）。数据可见性仍严格受当前用户自己的 API Key 隔离。</em>
+  <label for="settings_plugin_shared_secret">插件授权码</label>
+  <%= password_field_tag 'settings[plugin_shared_secret]', @settings['plugin_shared_secret'], size: 50, autocomplete: 'off', placeholder: '与报告引擎 PLUGIN_SHARED_SECRET 一致' %>
+  <em class="info">只需与报告引擎配置相同的 <code>PLUGIN_SHARED_SECRET</code> 即可接入，不受 IP/域名白名单限制。</em>
+</p>
+
+<p>
+  <label></label>
+  <button type="button" id="rer-test-conn-btn" class="button-small">测试连接</button>
+  <span id="rer-test-conn-result" style="margin-left:8px;font-size:12px;"></span>
+</p>
+
+<hr style="border:0;border-top:1px solid #e2e8f0;margin:12px 0;" />
+
+<p>
+  <label for="settings_company_name">默认公司名称（可选）</label>
+  <%= text_field_tag 'settings[company_name]', @settings['company_name'], size: 50, placeholder: '留空沿用报告引擎 COMPANY_NAME' %>
+  <em class="info">覆盖报告抬头中的公司名称（支持中英文）。</em>
+</p>
+
+<p>
+  <label for="settings_project_title">默认项目抬头（可选）</label>
+  <%= text_field_tag 'settings[project_title]', @settings['project_title'], size: 50, placeholder: '留空沿用报告引擎 PROJECT_TITLE' %>
+  <em class="info">覆盖报告抬头中的默认项目标题（支持中英文）。</em>
 </p>
 
 <p>
@@ -32,3 +52,52 @@
     ['默认双 Sheet 台账', 'default']
   ], @settings['default_excel_template'] || 'sancha-siding') %>
 </p>
+
+<script>
+(function() {
+  var btn = document.getElementById('rer-test-conn-btn');
+  var out = document.getElementById('rer-test-conn-result');
+  if (!btn || !out) return;
+
+  btn.addEventListener('click', function() {
+    var engineInput = document.getElementById('settings_engine_url');
+    var redmineInput = document.getElementById('settings_public_redmine_url');
+    var secretInput = document.getElementById('settings_plugin_shared_secret');
+    var csrf = document.querySelector('meta[name="csrf-token"]');
+
+    var headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+    if (csrf) headers['X-CSRF-Token'] = csrf.getAttribute('content');
+
+    btn.disabled = true;
+    out.style.color = '#475569';
+    out.textContent = '正在测试连接...';
+
+    fetch('<%= engineering_report_test_connection_path %>', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: headers,
+      body: JSON.stringify({
+        engine_url: engineInput ? engineInput.value : '',
+        public_redmine_url: redmineInput ? redmineInput.value : '',
+        plugin_shared_secret: secretInput ? secretInput.value : ''
+      })
+    })
+    .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, data: d }; }); })
+    .then(function(res) {
+      btn.disabled = false;
+      if (res.ok && res.data.ok) {
+        out.style.color = '#15803d';
+        out.textContent = res.data.message || '连接成功！';
+      } else {
+        out.style.color = '#b91c1c';
+        out.textContent = (res.data && res.data.error) ? res.data.error : '连接测试失败。';
+      }
+    })
+    .catch(function(err) {
+      btn.disabled = false;
+      out.style.color = '#b91c1c';
+      out.textContent = '请求失败: ' + err.message;
+    });
+  });
+})();
+</script>
