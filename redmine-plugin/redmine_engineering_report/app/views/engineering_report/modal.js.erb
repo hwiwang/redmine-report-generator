@@ -1,0 +1,37 @@
+(function() {
+  var modal = document.getElementById('ajax-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'ajax-modal';
+    modal.style.display = 'none';
+    document.body.appendChild(modal);
+  }
+  modal.innerHTML = '<%= escape_javascript(render(partial: "engineering_report/modal")) %>';
+
+  // Re-execute inline scripts injected via innerHTML
+  modal.querySelectorAll('script').forEach(function(oldScript) {
+    var newScript = document.createElement('script');
+    newScript.text = oldScript.textContent;
+    oldScript.parentNode.replaceChild(newScript, oldScript);
+  });
+
+  if (typeof window.showModal === 'function') {
+    window.showModal('ajax-modal', '620px');
+  } else {
+    modal.style.display = 'block';
+    modal.style.position = 'fixed';
+    modal.style.top = '10%';
+    modal.style.left = '50%';
+    modal.style.transform = 'translateX(-50%)';
+    modal.style.width = '620px';
+    modal.style.maxWidth = '94vw';
+    modal.style.maxHeight = '85vh';
+    modal.style.overflow = 'auto';
+    modal.style.background = '#fff';
+    modal.style.border = '1px solid #cbd5e1';
+    modal.style.borderRadius = '6px';
+    modal.style.padding = '16px';
+    modal.style.zIndex = '10000';
+    modal.style.boxShadow = '0 10px 30px rgba(0,0,0,0.2)';
+  }
+})();

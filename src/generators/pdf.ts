@@ -6,7 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import Handlebars from 'handlebars';
 import { readAssetText } from '../config/runtime-paths.js';
-import { CustomFieldDisplayItem, ReportDataset, ReportOptions } from '../redmine/types.js';
+import { CustomFieldDisplayItem, NormalizedIssue, ReportDataset, ReportOptions } from '../redmine/types.js';
 import { renderLayoutHtml } from './layout-html.js';
 import {
   closeSharedPdfBrowser,
@@ -42,6 +42,60 @@ function registerHelpers() {
     Handlebars.registerHelper('orDash', (val: unknown) => {
       if (val === null || val === undefined || String(val).trim() === '') return '-';
       return String(val);
+    });
+  }
+  if (!Handlebars.helpers.eq) {
+    Handlebars.registerHelper('eq', (a: unknown, b: unknown) => a === b);
+  }
+  if (!Handlebars.helpers.neq) {
+    Handlebars.registerHelper('neq', (a: unknown, b: unknown) => a !== b);
+  }
+  if (!Handlebars.helpers.gt) {
+    Handlebars.registerHelper('gt', (a: unknown, b: unknown) => Number(a) > Number(b));
+  }
+  if (!Handlebars.helpers.lt) {
+    Handlebars.registerHelper('lt', (a: unknown, b: unknown) => Number(a) < Number(b));
+  }
+  if (!Handlebars.helpers.inc) {
+    Handlebars.registerHelper('inc', (n: unknown) => Number(n) + 1);
+  }
+  if (!Handlebars.helpers.formatDate) {
+    Handlebars.registerHelper('formatDate', (val: unknown) => {
+      if (val === null || val === undefined) return '';
+      const s = String(val).trim();
+      return s.length >= 10 ? s.slice(0, 10) : s;
+    });
+  }
+  if (!Handlebars.helpers.cf) {
+    Handlebars.registerHelper('cf', (issue: unknown, nameOrKey: unknown) => {
+      if (!issue || typeof issue !== 'object') return '';
+      const item = issue as Partial<NormalizedIssue>;
+      const target = String(nameOrKey ?? '').trim();
+      if (!target) return '';
+      if (item.customFieldsMap && target in item.customFieldsMap) {
+        return item.customFieldsMap[target] ?? '';
+      }
+      const lower = target.toLowerCase();
+      const hit = (item.customFieldsList ?? []).find(
+        (f) => f.key === target || f.name.trim().toLowerCase() === lower
+      );
+      return hit?.value ?? '';
+    });
+  }
+  if (!Handlebars.helpers.slotImg) {
+    Handlebars.registerHelper('slotImg', (issue: unknown, slotNameOrKey: unknown) => {
+      if (!issue || typeof issue !== 'object') return '';
+      const item = issue as Partial<NormalizedIssue>;
+      const target = String(slotNameOrKey ?? '').trim();
+      if (!target) return '';
+      const lower = target.toLowerCase();
+      const slot = (item.mediaSlots ?? []).find(
+        (s) =>
+          s.key === target ||
+          s.label.trim().toLowerCase() === lower ||
+          s.label.toLowerCase().includes(lower)
+      );
+      return slot?.primary?.medium?.dataUri ?? '';
     });
   }
 }
@@ -91,19 +145,8 @@ export async function renderReportHtml(
   cssPath = DEFAULT_CSS_PATH,
   extraContext?: { previewBanner?: string; orientation?: 'portrait' | 'landscape' }
 ): Promise<string> {
-  if (dataset.templateLayout) {
-    return renderLayoutHtml(dataset, dataset.templateLayout, extraContext, cssPath);
-  }
-
   registerHelpers();
-  const [template, cssSrc] = await Promise.all([
-    hbsPath === DEFAULT_HBS_PATH
-      ? getDefaultCompiledHbs()
-      : fs.readFile(hbsPath, 'utf8').then((src) => Handlebars.compile(src)),
-    cssPath === DEFAULT_CSS_PATH ? getDefaultCssSrc() : fs.readFile(cssPath, 'utf8'),
-  ]);
-
-  const isLandscape = extraContext?.orientation === 'landscape';
+  const isLandscape = (extraContext?.orientation ?? dataset.templateLayout?.page.orientation) === 'landscape';
   const orientationCss = isLandscape
     ? `\n@page { size: A4 landscape; margin: 15mm 11mm 15mm 11mm; }
 .cover-page { min-height: 172mm; padding: 6px 6px; }
@@ -111,6 +154,75 @@ export async function renderReportHtml(
 .cover-kpi-grid { margin: 10px 0 12px; }
 .sign-cell { height: 54px; padding: 10px 12px; }`
     : '';
+
+  if (dataset.customHtmlTemplate && dataset.customHtmlTemplate.trim() !== '') {
+    const cssSrc = cssPath === DEFAULT_CSS_PATH ? await getDefaultCssSrc() : await fs.readFile(cssPath, 'utf8');
+    const enrichItem = (item: NormalizedIssue) => ({
+      ...item,
+      statusClass: toCssSlug(item.status),
+      priorityClass: toCssSlug(item.priority),
+      customFieldsPairs: pairCustomFields(item.customFieldsList),
+    });
+    const enrichedGroups = dataset.groups.map((g) => ({
+      ...g,
+      items: g.items.map(enrichItem),
+    }));
+    const enrichedIssues = dataset.issues.map(enrichItem);
+    const compiled = Handlebars.compile(dataset.customHtmlTemplate);
+    const rendered = compiled(
+      {
+        ...dataset,
+        groups: enrichedGroups,
+        issues: enrichedIssues,
+        issue: enrichedIssues[0] ?? null,
+        isLandscape,
+        previewBanner: extraContext?.previewBanner,
+      },
+      {
+        allowProtoPropertiesByDefault: false,
+        allowProtoMethodsByDefault: false,
+      }
+    );
+
+    const customCss = dataset.customCss?.trim() ?? '';
+    if (/<html[\s>]/i.test(rendered)) {
+      if (customCss) {
+        const styleTag = `<style>${customCss}</style>`;
+        if (/<\/head>/i.test(rendered)) {
+          return rendered.replace(/<\/head>/i, `${styleTag}</head>`);
+        }
+        return `${styleTag}${rendered}`;
+      }
+      return rendered;
+    }
+
+    const bannerHtml = extraContext?.previewBanner
+      ? `<div class="preview-notice-banner">${escapeHtml(extraContext.previewBanner)}</div>`
+      : '';
+    return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(dataset.titleZh)} / ${escapeHtml(dataset.titleEn)}</title>
+  <style>${cssSrc}${orientationCss}${customCss ? `\n${customCss}` : ''}</style>
+</head>
+<body${isLandscape ? ' class="orientation-landscape"' : ''}>
+  ${bannerHtml}
+  ${rendered}
+</body>
+</html>`;
+  }
+
+  if (dataset.templateLayout) {
+    return renderLayoutHtml(dataset, dataset.templateLayout, extraContext, cssPath);
+  }
+
+  const [template, cssSrc] = await Promise.all([
+    hbsPath === DEFAULT_HBS_PATH
+      ? getDefaultCompiledHbs()
+      : fs.readFile(hbsPath, 'utf8').then((src) => Handlebars.compile(src)),
+    cssPath === DEFAULT_CSS_PATH ? getDefaultCssSrc() : fs.readFile(cssPath, 'utf8'),
+  ]);
 
   const enrichedGroups = dataset.groups.map((g) => ({
     ...g,
@@ -156,9 +268,25 @@ export async function generatePdfReport(
     `[pdf] Rendering ${dataset.issues.length} issues (HTML ${(htmlBytes / (1024 * 1024)).toFixed(2)} MB) via ${executablePath}`
   );
 
+  const hasCustomHtml = Boolean(dataset.customHtmlTemplate && dataset.customHtmlTemplate.trim() !== '');
+  const tmpFileUrl = pathToFileURL(tmpHtmlPath).href;
+
   try {
     const pdfUint8 = await withPdfPage(executablePath, async (page) => {
-      await page.goto(pathToFileURL(tmpHtmlPath).href, { waitUntil: 'load', timeout: 180_000 });
+      if (hasCustomHtml) {
+        await page.setJavaScriptEnabled(false);
+        await page.setRequestInterception(true);
+        page.on('request', (req) => {
+          if (req.isInterceptResolutionHandled()) return;
+          const reqUrl = req.url();
+          if (reqUrl === tmpFileUrl || reqUrl.startsWith('data:')) {
+            void req.continue();
+          } else {
+            void req.abort('blockedbyclient');
+          }
+        });
+      }
+      await page.goto(tmpFileUrl, { waitUntil: 'load', timeout: 180_000 });
       return page.pdf({
         format: 'A4',
         landscape: isLandscape,

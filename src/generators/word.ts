@@ -4,7 +4,7 @@ import { createReport } from 'docx-templates';
 import { readAssetBuffer } from '../config/runtime-paths.js';
 import { ProcessedImage, ReportDataset } from '../redmine/types.js';
 import { stripHtmlToPlainText } from './excel-utils.js';
-import { generateLayoutWordReport } from './layout-word.js';
+import { generateLayoutWordReport, generateSingleIssueWordReport } from './layout-word.js';
 
 const DEFAULT_WORD_TEMPLATE = path.resolve(process.cwd(), 'templates', 'word', 'report-template.docx');
 const CM_PER_PX_96DPI = 2.54 / 96;
@@ -58,6 +58,9 @@ export async function generateWordReport(
 ): Promise<Buffer> {
   if (dataset.templateLayout) {
     return generateLayoutWordReport(dataset, dataset.templateLayout);
+  }
+  if (dataset.singleIssueMode) {
+    return generateSingleIssueWordReport(dataset);
   }
 
   const template =

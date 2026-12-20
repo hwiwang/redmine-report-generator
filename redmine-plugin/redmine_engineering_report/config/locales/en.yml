@@ -1,0 +1,34 @@
+en:
+  permission_export_engineering_reports: Export engineering reports
+  permission_manage_engineering_report_templates: Manage engineering report templates
+  label_engineering_report: Engineering Report
+  label_engineering_report_export: Export Report
+  label_engineering_report_templates: Report Templates
+  label_engineering_report_template_new: New report template
+  label_engineering_report_template_edit: Edit report template
+  label_engineering_report_template_import: Import template (JSON)
+  label_engineering_report_settings_general: General
+  label_engineering_report_settings_templates: Global Templates
+  label_engineering_report_kind_preset_json: JSON Layout / Preset (Word/PDF/Excel)
+  label_engineering_report_kind_excel_layout: Custom Excel Grouped Layout (JSON)
+  label_engineering_report_kind_html_handlebars: Custom HTML/Handlebars Template (PDF)
+  label_engineering_report_scope_both: Both (List & Single)
+  label_engineering_report_scope_issue_list: Issue list only
+  label_engineering_report_scope_single_issue: Single issue only
+  label_engineering_report_orientation_portrait: Portrait
+  label_engineering_report_orientation_landscape: Landscape
+  label_engineering_report_quick_sancha: Three-Check Four-Fix Excel (17 cols)
+  label_engineering_report_quick_pdf: PDF Photo Report
+  label_engineering_report_quick_docx: Word Photo Report
+  label_engineering_report_quick_custom: Custom export options...
+  field_template_kind: Template kind
+  field_target_scope: Target scope
+  field_orientation: Orientation
+  field_custom_css: Custom CSS (optional)
+  field_is_default: Set as default
+  notice_engineering_report_template_created: Report template was created.
+  notice_engineering_report_template_updated: Report template was updated.
+  notice_engineering_report_template_deleted: Report template was deleted.
+  notice_engineering_report_template_imported: Report template imported successfully.
+  error_engineering_report_template_import_failed: "Failed to import report template: %{message}"
+  error_engineering_report_migration_required: "Please run plugin migrations first: bundle exec rake redmine:plugins:migrate"

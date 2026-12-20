@@ -104,6 +104,38 @@ export async function verifyManagerAccess(
   };
 }
 
+/**
+ * Trusted Redmine plugin user verification: relies on the calling user's own
+ * Redmine API Key so Redmine enforces project/issue visibility natively while
+ * role permission gating (:export_engineering_reports) is delegated to the
+ * verified Redmine plugin.
+ */
+export async function verifyPluginUserAccess(client: RedmineClient): Promise<ManagerAuthContext> {
+  const [user, allProjects] = await Promise.all([
+    client.getCurrentUserWithMemberships(),
+    client.fetchAllProjects(),
+  ]);
+
+  const actualRoleSet = new Set<string>();
+  for (const m of user.memberships ?? []) {
+    for (const r of m.roles ?? []) {
+      if (r.name?.trim()) {
+        actualRoleSet.add(r.name.trim());
+      }
+    }
+  }
+
+  return {
+    user,
+    isAdmin: user.admin === true,
+    allowedRoleNames: ['RedminePluginPermission'],
+    allowedProjectIds: allProjects.map((p) => p.id),
+    allowedProjectIdentifiers: allProjects.map((p) => p.identifier).filter(Boolean),
+    allowedProjects: allProjects,
+    actualRoleNames: Array.from(actualRoleSet),
+  };
+}
+
 export function isProjectAllowed(projectRef: string, authContext: ManagerAuthContext): boolean {
   if (authContext.isAdmin) return true;
   const trimmed = projectRef.trim();

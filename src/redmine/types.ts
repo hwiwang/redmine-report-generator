@@ -1,3 +1,5 @@
+import type { ExcelTemplateLayout } from '../config/excel-templates.js';
+
 export interface IdName {
   id: number;
   name: string;
@@ -173,6 +175,7 @@ export interface ReportFilter {
   updatedFrom?: string;
   updatedTo?: string;
   customFieldFilters?: Record<string, string>;
+  rawQueryParams?: Array<[string, string]>;
   limit?: number;
   offset?: number;
 }
@@ -274,6 +277,10 @@ export interface ReportOptions {
   coverSignAutoFillFirst?: boolean;
   orientation?: 'portrait' | 'landscape';
   filterSummary?: string;
+  singleIssueMode?: boolean;
+  customExcelLayout?: ExcelTemplateLayout;
+  customHtmlTemplate?: string;
+  customCss?: string;
 }
 
 export interface ProcessedImageVariant {
@@ -437,6 +444,10 @@ export interface ReportDataset {
   stats: ReportStats;
   groups: ReportGroup[];
   issues: NormalizedIssue[];
+  singleIssueMode?: boolean;
+  customExcelLayout?: ExcelTemplateLayout;
+  customHtmlTemplate?: string;
+  customCss?: string;
 }
 
 export interface ProgressEvent {

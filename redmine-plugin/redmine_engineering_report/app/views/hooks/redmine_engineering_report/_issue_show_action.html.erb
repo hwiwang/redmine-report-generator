@@ -1,0 +1,67 @@
+<%
+  issue_obj = @issue || local_assigns[:issue]
+  return unless issue_obj
+%>
+<script>
+(function() {
+  function openEngReportModal(payload) {
+    var csrf = document.querySelector('meta[name="csrf-token"]');
+    var headers = { 'Content-Type': 'application/json', 'Accept': 'text/javascript' };
+    if (csrf) headers['X-CSRF-Token'] = csrf.getAttribute('content');
+
+    fetch('<%= engineering_report_modal_path(format: :js) %>', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: headers,
+      body: JSON.stringify(payload)
+    })
+    .then(function(r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.text();
+    })
+    .then(function(js) {
+      var fn = new Function(js);
+      fn();
+    })
+    .catch(function(err) {
+      alert('打开导出弹窗失败: ' + err.message);
+    });
+  }
+
+  function mountShowButton() {
+    if (document.getElementById('rer-open-issue-modal-btn')) return;
+    var ctx = document.querySelector('#content > .contextual');
+    if (!ctx) return;
+
+    var btn = document.createElement('a');
+    btn.id = 'rer-open-issue-modal-btn';
+    btn.href = '#';
+    btn.className = 'icon icon-report';
+    btn.textContent = '<%= j l(:label_engineering_report_export) %>';
+    btn.addEventListener('click', function(e) {
+      e.preventDefault();
+      openEngReportModal({
+        project_id: <%= issue_obj.project.identifier.to_json.html_safe %>,
+        project_name: <%= issue_obj.project.name.to_json.html_safe %>,
+        issue_ids: [<%= issue_obj.id.to_i %>],
+        single_issue: '1',
+        from_show: '1'
+      });
+    });
+
+    var drdn = ctx.querySelector('div.drdn-items');
+    if (drdn) {
+      drdn.appendChild(btn);
+    } else {
+      ctx.appendChild(document.createTextNode(' '));
+      ctx.appendChild(btn);
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', mountShowButton);
+  } else {
+    mountShowButton();
+  }
+})();
+</script>

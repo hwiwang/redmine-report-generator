@@ -43,6 +43,7 @@ docker compose up -d
 | | `BLOCK_PRIVATE_NETWORKS` | `true` | 拦截未显式列入白名单的内网/回环/云元数据 IP（含 DNS 解析校验防 DNS Rebinding） |
 | | `ALLOW_HEADER_AUTH` | `false` | 公网默认关闭 `X-Redmine-*` Header 透传鉴权；仅与内网 Redmine 插件联动时开启 |
 | | `PLUGIN_SHARED_SECRET` | *(空)* | 开启 Header 鉴权时建议配置，要求插件请求携带匹配的 `X-Plugin-Secret` |
+| | `PLUGIN_TRUST_REDMINE_PERMISSIONS` | `true` | 当 `PLUGIN_SHARED_SECRET` 校验通过时，信任 Redmine 插件原生角色权限检查（数据仍受用户 API Key 隔离）；未配置共享密钥时仍执行 `Manager` 校验 |
 | | `AUTH_RATE_LIMIT_MAX` / `WINDOW_MS` | `20` / `60000` | 单 IP 登录与连接测试接口的滑动窗口限流（`0` 表示禁用） |
 | | `SESSION_TTL_HOURS` / `MAX_SESSIONS` | `8` / `1000` | 服务端内存会话空闲有效期与最大活跃会话上限 |
 | **缓存与网络** | `REDMINE_FETCH_TIMEOUT_MS` / `DOWNLOAD_TIMEOUT_MS` | `20000` / `60000` | Redmine JSON 接口与二进制附件下载超时（毫秒） |
@@ -65,10 +66,12 @@ docker compose up -d
 - **首次启动**：即使宿主机 `./templates` 为空目录，也会自动补齐全部内置模板（含 Excel 样式、三查四定布局、Word 模板与 PDF 模板）。
 - **升级镜像**：若新版本镜像新增了默认模板文件，会自动补充到 `./templates`；您自行修改过的已有模板文件**不会被覆盖**。
 
-> **老版本升级特别提示**：由于 `cp -rn` 不会覆盖宿主机已存在的旧模板，若您此前未自定义过 PDF 样式，升级后建议从容器内同步最新的 `report.css`（包含统一边距与超长卡片防留白分页优化）：
+> **老版本升级特别提示**：由于 `cp -rn` 不会覆盖宿主机已存在的旧模板，若您此前未自定义过 PDF 模板或样式，升级后建议从容器内同步最新的 `report.css` 与 `report.hbs`（包含统一边距、超长卡片防留白分页优化、单条问题精简卡片模式及 `includeJournals` 作用域修复）：
 > ```bash
 > cp ./templates/pdf/report.css ./templates/pdf/report.css.bak
+> cp ./templates/pdf/report.hbs ./templates/pdf/report.hbs.bak
 > docker compose cp report-engine:/app/templates-default/pdf/report.css ./templates/pdf/report.css
+> docker compose cp report-engine:/app/templates-default/pdf/report.hbs ./templates/pdf/report.hbs
 > docker compose restart report-engine
 > ```
 

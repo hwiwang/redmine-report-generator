@@ -1,0 +1,24 @@
+<h2><%= l(:label_engineering_report_template_import) %><%= @project ? " (#{h(@project.name)})" : ' (全局)' %></h2>
+
+<% import_url = @project ? import_json_project_engineering_report_templates_path(@project) : import_json_engineering_report_templates_path %>
+<%= form_tag import_url, multipart: true, method: :post do %>
+  <div class="box tabular">
+    <p>
+      <label for="file">上传 JSON 文件</label>
+      <%= file_field_tag 'file', accept: '.json,application/json' %>
+      <em class="info">支持导入本插件导出的模板 JSON、Web 工作台导出的方案 JSON，以及自定义 Excel 分组布局 JSON（如 sancha-siding.json）。</em>
+    </p>
+    <p>
+      <label for="json_content">或直接粘贴 JSON</label>
+      <%= text_area_tag 'json_content', params[:json_content], rows: 14, style: 'width: 95%; font-family: Consolas, Menlo, monospace; font-size: 12px;' %>
+    </p>
+    <p>
+      <label for="overwrite">覆盖同名模板</label>
+      <%= check_box_tag 'overwrite', '1', params[:overwrite].to_s == '1' %>
+    </p>
+  </div>
+  <p>
+    <%= submit_tag l(:button_import) %>
+    <%= link_to l(:button_cancel), @project ? settings_project_path(@project, tab: 'engineering_report_templates') : plugin_settings_path(:redmine_engineering_report, tab: 'templates') %>
+  </p>
+<% end %>

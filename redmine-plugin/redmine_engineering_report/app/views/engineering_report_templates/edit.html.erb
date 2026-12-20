@@ -1,0 +1,11 @@
+<h2><%= l(:label_engineering_report_template_edit) %>: <%= h(@template.name) %></h2>
+
+<% form_url = @project ? project_engineering_report_template_path(@project, @template) : engineering_report_template_path(@template) %>
+<%= labelled_form_for @template, url: form_url, html: { method: :patch } do |f| %>
+  <%= render partial: 'form', locals: { f: f } %>
+  <p>
+    <%= submit_tag l(:button_save) %>
+    <%= link_to l(:label_preview), @project ? preview_project_engineering_report_template_path(@project, @template) : preview_engineering_report_template_path(@template), target: '_blank', class: 'icon icon-preview' %>
+    <%= link_to l(:button_cancel), @project ? settings_project_path(@project, tab: 'engineering_report_templates') : plugin_settings_path(:redmine_engineering_report, tab: 'templates') %>
+  </p>
+<% end %>

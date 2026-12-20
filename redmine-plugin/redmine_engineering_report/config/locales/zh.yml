@@ -1,0 +1,34 @@
+zh:
+  permission_export_engineering_reports: 导出工程报告
+  permission_manage_engineering_report_templates: 管理工程报告模板
+  label_engineering_report: 工程报告
+  label_engineering_report_export: 导出工程报告
+  label_engineering_report_templates: 工程报告模板
+  label_engineering_report_template_new: 新建报告模板
+  label_engineering_report_template_edit: 编辑报告模板
+  label_engineering_report_template_import: 导入模板 (JSON)
+  label_engineering_report_settings_general: 基础配置
+  label_engineering_report_settings_templates: 全局模板管理
+  label_engineering_report_kind_preset_json: JSON 版式/方案模板 (Word/PDF/Excel)
+  label_engineering_report_kind_excel_layout: 自定义 Excel 分组表头布局 (JSON)
+  label_engineering_report_kind_html_handlebars: 自定义 HTML/Handlebars 模板 (PDF)
+  label_engineering_report_scope_both: 通用 (列表 & 单条)
+  label_engineering_report_scope_issue_list: 仅问题列表
+  label_engineering_report_scope_single_issue: 仅单条问题
+  label_engineering_report_orientation_portrait: 纵向 (Portrait)
+  label_engineering_report_orientation_landscape: 横向 (Landscape)
+  label_engineering_report_quick_sancha: “三查四定”汇总 Excel (17列)
+  label_engineering_report_quick_pdf: PDF 图文报告
+  label_engineering_report_quick_docx: Word 图文报告
+  label_engineering_report_quick_custom: 自定义导出配置...
+  field_template_kind: 模板类型
+  field_target_scope: 适用范围
+  field_orientation: 纸张方向
+  field_custom_css: 自定义 CSS (可选)
+  field_is_default: 设为默认推荐
+  notice_engineering_report_template_created: 报告模板已创建。
+  notice_engineering_report_template_updated: 报告模板已更新。
+  notice_engineering_report_template_deleted: 报告模板已删除。
+  notice_engineering_report_template_imported: 报告模板导入成功。
+  error_engineering_report_template_import_failed: "报告模板导入失败: %{message}"
+  error_engineering_report_migration_required: "请先执行数据库迁移：bundle exec rake redmine:plugins:migrate"

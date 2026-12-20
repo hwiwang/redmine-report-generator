@@ -103,6 +103,9 @@ export async function generateExcelReport(
   dataset: ReportDataset,
   stylePath = DEFAULT_STYLE_PATH
 ): Promise<Buffer> {
+  if (dataset.customExcelLayout) {
+    return generateGroupedExcelReport(dataset, dataset.customExcelLayout);
+  }
   if (dataset.excelTemplate && dataset.excelTemplate !== 'default') {
     const customTpl = await loadExcelTemplate(dataset.excelTemplate);
     if (customTpl) {

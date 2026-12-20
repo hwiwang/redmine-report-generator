@@ -9,6 +9,7 @@
   {{#if previewBanner}}
   <div class="preview-notice-banner">{{previewBanner}}</div>
   {{/if}}
+  {{#unless singleIssueMode}}
   <!-- Cover Page -->
   <section class="cover-page">
     <div class="cover-top-bar">
@@ -145,16 +146,26 @@
     </table>
     {{/each}}
   </section>
+  {{/unless}}
 
   <!-- Detailed Issue Cards -->
-  <section class="details-page page-break">
+  <section class="details-page {{#unless singleIssueMode}}page-break{{/unless}}">
+    {{#if singleIssueMode}}
+    <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #1b365d;padding-bottom:6px;margin-bottom:12px;font-size:10px;color:#334155;">
+      <strong style="color:#1b365d;font-size:12px;">{{titleZh}}{{#if titleEn}} / {{titleEn}}{{/if}}</strong>
+      <span>{{companyName}} · {{projectTitle}} | {{generatedDate}} | {{preparedBy}}</span>
+    </div>
+    {{else}}
     <h2 class="section-heading">2. 问题明细与图文记录 / Issue Details &amp; Photos</h2>
+    {{/if}}
 
     {{#each groups}}
+    {{#unless ../singleIssueMode}}
     <div class="group-header">
       <div class="group-title">{{name}}</div>
       <div class="group-meta">共 {{total}} 项 · 未关闭 {{openCount}} · 已关闭 {{closedCount}} · 关闭率 {{closureRate}}</div>
     </div>
+    {{/unless}}
 
     {{#each items}}
     <article class="issue-card">
@@ -260,7 +271,7 @@
       </div>
       {{/if}}
 
-      {{#if ../includeJournals}}
+      {{#if ../../includeJournals}}
       {{#if hasJournals}}
       <div class="journals-block">
         <div class="journals-title">处理记录 / History &amp; Journals</div>

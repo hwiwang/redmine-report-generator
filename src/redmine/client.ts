@@ -34,6 +34,41 @@ export interface RedmineClientOptions {
 const RETRYABLE_HTTP_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 const REDIRECT_HTTP_STATUS = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 3;
+const ISSUE_ID_BATCH_SIZE = 80;
+
+const ALLOWED_RAW_QUERY_KEYS = new Set([
+  'set_filter',
+  'sort',
+  'group_by',
+  'query_id',
+  'status_id',
+  'tracker_id',
+  'priority_id',
+  'assigned_to_id',
+  'author_id',
+  'category_id',
+  'fixed_version_id',
+  'subproject_id',
+  'subject',
+  'description',
+  'created_on',
+  'updated_on',
+  'start_date',
+  'due_date',
+  'closed_on',
+  'f[]',
+  'c[]',
+]);
+
+export function isAllowedRawQueryParamKey(key: string): boolean {
+  const k = key.trim();
+  if (!k) return false;
+  if (ALLOWED_RAW_QUERY_KEYS.has(k)) return true;
+  if (/^op\[[a-zA-Z0-9_.-]+\]$/.test(k)) return true;
+  if (/^v\[[a-zA-Z0-9_.-]+\]\[\]$/.test(k)) return true;
+  if (/^cf_\d+$/.test(k)) return true;
+  return false;
+}
 
 function isSameOriginUrl(urlA: string, urlB: string): boolean {
   try {
@@ -322,17 +357,32 @@ export class RedmineClient {
     params.set('include', 'attachments');
 
     const hasExplicitIssueIds = Boolean(filter.issueIds && filter.issueIds.length > 0);
+    const allowedRawParams =
+      !hasExplicitIssueIds && filter.rawQueryParams?.length
+        ? filter.rawQueryParams.filter(([k]) => isAllowedRawQueryParamKey(k))
+        : [];
+    const hasRawStatusOrSetFilter = allowedRawParams.some(([k]) => {
+      const trimmed = k.trim();
+      return trimmed === 'set_filter' || trimmed === 'status_id' || trimmed === 'query_id';
+    });
+
     if (hasExplicitIssueIds && filter.issueIds) {
       params.set('issue_id', filter.issueIds.join(','));
       params.set('status_id', '*');
     } else if (filter.statusId && filter.statusId.trim() !== '') {
       params.set('status_id', filter.statusId.trim());
-    } else if (!filter.queryId) {
+    } else if (!filter.queryId && !hasRawStatusOrSetFilter) {
       params.set('status_id', '*');
     }
 
     if (filter.queryId) {
       params.set('query_id', String(filter.queryId));
+    }
+
+    if (allowedRawParams.length > 0) {
+      for (const [rawKey, rawVal] of allowedRawParams) {
+        params.append(rawKey.trim(), rawVal);
+      }
     }
 
     if (filter.trackerIds && filter.trackerIds.length > 0) {
@@ -374,6 +424,48 @@ export class RedmineClient {
     filter: ReportFilter,
     onProgress?: (progress: FetchIssuesProgress) => void
   ): Promise<{ issues: RedmineIssue[]; totalCount: number }> {
+    if (filter.issueIds && filter.issueIds.length > ISSUE_ID_BATCH_SIZE) {
+      const orderedUniqueIds: number[] = [];
+      const seenIds = new Set<number>();
+      for (const id of filter.issueIds) {
+        if (Number.isInteger(id) && id > 0 && !seenIds.has(id)) {
+          seenIds.add(id);
+          orderedUniqueIds.push(id);
+        }
+      }
+
+      const byId = new Map<number, RedmineIssue>();
+      for (let i = 0; i < orderedUniqueIds.length; i += ISSUE_ID_BATCH_SIZE) {
+        const batch = orderedUniqueIds.slice(i, i + ISSUE_ID_BATCH_SIZE);
+        const batchRes = await this.fetchIssues({
+          ...filter,
+          issueIds: batch,
+          offset: 0,
+          limit: undefined,
+        });
+        for (const issue of batchRes.issues) {
+          if (!byId.has(issue.id)) {
+            byId.set(issue.id, issue);
+          }
+        }
+        onProgress?.({ fetched: byId.size, total: orderedUniqueIds.length });
+      }
+
+      const merged = orderedUniqueIds
+        .map((id) => byId.get(id))
+        .filter((issue): issue is RedmineIssue => Boolean(issue));
+      const totalCount = merged.length;
+      const offset = filter.offset && filter.offset > 0 ? filter.offset : 0;
+      const sliced =
+        filter.limit && filter.limit > 0
+          ? merged.slice(offset, offset + filter.limit)
+          : offset > 0
+            ? merged.slice(offset)
+            : merged;
+
+      return { issues: sliced, totalCount };
+    }
+
     const maxIssues = filter.limit && filter.limit > 0 ? filter.limit : Infinity;
     const allIssues: RedmineIssue[] = [];
     let offset = filter.offset && filter.offset > 0 ? filter.offset : 0;

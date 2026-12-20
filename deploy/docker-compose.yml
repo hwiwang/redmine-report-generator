@@ -29,6 +29,8 @@ services:
       # 公网部署默认关闭 Header 透传鉴权（仅内网 Redmine 插件联动时设为 true 并配置 PLUGIN_SHARED_SECRET）
       - ALLOW_HEADER_AUTH=${ALLOW_HEADER_AUTH:-false}
       - PLUGIN_SHARED_SECRET=${PLUGIN_SHARED_SECRET:-}
+      # 当 PLUGIN_SHARED_SECRET 校验通过时，信任 Redmine 插件原生角色权限检查（数据仍由用户 API Key 隔离）
+      - PLUGIN_TRUST_REDMINE_PERMISSIONS=${PLUGIN_TRUST_REDMINE_PERMISSIONS:-true}
       # 登录与测试接口限流（单 IP 每窗口最大次数 / 窗口毫秒，0 表示禁用）
       - AUTH_RATE_LIMIT_MAX=${AUTH_RATE_LIMIT_MAX:-20}
       - AUTH_RATE_LIMIT_WINDOW_MS=${AUTH_RATE_LIMIT_WINDOW_MS:-60000}

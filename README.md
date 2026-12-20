@@ -149,6 +149,7 @@ server {
 | | `SESSION_TTL_HOURS` / `MAX_SESSIONS` | `8` / `1000` | 服务端内存会话空闲超时时间（小时）与最大活跃会话上限（超限自动 LRU 淘汰）。 |
 | | `FORCE_SECURE_COOKIE` | `false` (`docker-compose` 默认 `true`) | 强制在 `rrs_session` Cookie 上添加 `Secure` 属性（HTTPS 反代下建议开启）。 |
 | | `ALLOW_HEADER_AUTH` / `PLUGIN_SHARED_SECRET` | `true` (`docker-compose` 默认 `false`) / *(空)* | 控制是否允许 `X-Redmine-*` Header 透传鉴权；内网联动 Redmine 插件时开启并配置共享密钥（校验 `X-Plugin-Secret`）。 |
+| | `PLUGIN_TRUST_REDMINE_PERMISSIONS` | `true` | 当 `PLUGIN_SHARED_SECRET` 校验通过时，信任 Redmine 插件原生角色权限检查（数据仍由调用用户自己的 API Key 隔离）；未配置共享密钥时仍执行 `Manager` 校验。 |
 | | `AUTH_RATE_LIMIT_MAX` / `AUTH_RATE_LIMIT_WINDOW_MS` | `20` / `60000` | 单 IP 登录与连接测试接口的滑动窗口限流（`0` 表示禁用）。 |
 | **缓存与网络** | `REDMINE_FETCH_TIMEOUT_MS` / `DOWNLOAD_TIMEOUT_MS` | `20000` / `60000` | Redmine JSON 接口与二进制附件下载超时（毫秒）。 |
 | | `REDMINE_FETCH_MAX_RETRIES` | `2` | 瞬时网络错误与 429/5xx 指数退避最大重试次数。 |
@@ -159,12 +160,22 @@ server {
 
 ---
 
-## 🔌 Redmine 服务端插件集成
+## 🔌 Redmine 服务端插件集成（v2.0.0，兼容 Redmine 4.x ~ 7.x）
 
-插件源码位于 `redmine-plugin/redmine_engineering_report`。
-1. 将该目录复制到 Redmine 宿主机的 `plugins/` 目录并重启 Redmine。
-2. 在「管理 → 插件 → Redmine Engineering Report Exporter → 配置」中填入本报告引擎地址（例如 `http://report-engine:3100`）。
-3. 拥有对应项目 `Manager`（或 `admin`）权限的用户可在 Redmine 问题列表底部直接点击「一键导出报告」。
+插件源码位于 `redmine-plugin/redmine_engineering_report`，提供三大原生入口、统一配置弹窗与数据库自定义模板体系：
+- **三大原生入口**：Issues 列表右上角按钮（无损透传已保存查询 / 临时未保存筛选与排序 / 勾选问题）、单 Issue 详情页右上角按钮（PDF / Word 默认精简单条问题卡片，无封面与统计汇总页）、Issues 列表右键子菜单（快捷格式与自定义模板一键直出 +「自定义导出配置...」）。
+- **自定义模板管理**：在 Redmine 数据库 `engineering_report_templates` 表按全局/项目隔离维护 `html_handlebars`（沙箱 PDF）、`excel_layout`（声明式分组表头）与 `preset_json`（兼容 Web 工作台导出方案），支持安全 JSON 导入导出与在线预览。
+
+快速安装/升级步骤：
+1. 将 `redmine-plugin/redmine_engineering_report` 复制到 Redmine 宿主机的 `plugins/` 目录。
+2. 在 Redmine 目录执行数据库迁移并重启服务：
+   ```bash
+   bundle exec rake redmine:plugins:migrate RAILS_ENV=production
+   ```
+3. 在报告引擎 `.env` 中开启 `ALLOW_HEADER_AUTH=true`、配置强随机 `PLUGIN_SHARED_SECRET` 并保持 `PLUGIN_TRUST_REDMINE_PERMISSIONS=true`。
+4. 在「管理 → 插件 → Redmine Engineering Report Exporter → 配置 → 基础配置」中填入报告引擎地址（例如 `http://report-engine:3100`）和相同的 `PLUGIN_SHARED_SECRET`。
+5. 在「管理 → 角色和权限」的「问题跟踪」模块下按需勾选 **导出工程报告 (`export_engineering_reports`)** 与 **管理工程报告模板 (`manage_engineering_report_templates`)**（`admin` 自动拥有全部权限）。
+
 详细说明请参阅 [redmine_engineering_report/README.md](redmine-plugin/redmine_engineering_report/README.md) 与 [docs/redmine-plugin-roadmap.md](docs/redmine-plugin-roadmap.md)。
 
 ---

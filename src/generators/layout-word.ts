@@ -650,3 +650,374 @@ export async function generateLayoutWordReport(
   const buf = await Packer.toBuffer(doc);
   return Buffer.from(buf);
 }
+
+function buildCompactIssueImageParagraphs(
+  label: string,
+  img: { filename: string; medium: { buffer: Buffer; width: number; height: number } } | null,
+  maxWpx: number,
+  maxHpx: number
+): Paragraph[] {
+  const children: Paragraph[] = [
+    paraText(label, { bold: true, size: 17, color: '1B365D', align: AlignmentType.CENTER, spacingAfter: 40 }),
+  ];
+  if (!img || !img.medium.buffer || img.medium.buffer.length === 0) {
+    children.push(
+      paraText('暂无照片 / No Photo', { size: 17, color: '94A3B8', align: AlignmentType.CENTER, spacingAfter: 40 })
+    );
+    return children;
+  }
+  const dims = fitPx(img.medium.width, img.medium.height, maxWpx, maxHpx);
+  children.push(
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { before: 20, after: 20 },
+      children: [
+        new ImageRun({
+          data: img.medium.buffer,
+          transformation: dims,
+          type: 'jpg',
+        }),
+      ],
+    }),
+    paraText(img.filename, { size: 15, color: '64748B', align: AlignmentType.CENTER, spacingAfter: 30 })
+  );
+  return children;
+}
+
+export async function generateSingleIssueWordReport(dataset: ReportDataset): Promise<Buffer> {
+  const primaryHex = '1B365D';
+  const usableDxa = A4_PORTRAIT_USABLE_DXA;
+  const usableWidthPx = 580;
+  const docChildren: Array<Paragraph | Table> = [];
+
+  // Compact header strip (no cover page, no executive summary)
+  docChildren.push(
+    paraText(`${dataset.titleZh}${dataset.titleEn ? ` / ${dataset.titleEn}` : ''}`, {
+      bold: true,
+      size: 26,
+      color: primaryHex,
+      spacingAfter: 30,
+    }),
+    paraText(`${dataset.companyName} · ${dataset.projectTitle}  |  ${dataset.generatedDate}  |  ${dataset.preparedBy}`, {
+      size: 16,
+      color: '64748B',
+      spacingAfter: 120,
+    })
+  );
+
+  const metaWidths = computeDxaColumnWidths([18, 32, 18, 32], usableDxa);
+  const photoPairWidths = computeDxaColumnWidths([50, 50], usableDxa);
+
+  dataset.issues.forEach((item, idx) => {
+    if (idx > 0) {
+      docChildren.push(new Paragraph({ children: [new PageBreak()], spacing: { after: 0 } }));
+    }
+
+    // Card header bar
+    const badgeText = `   [${item.tracker} | ${item.priority} | ${item.status}]`;
+    docChildren.push(
+      new Table({
+        layout: TableLayoutType.FIXED,
+        columnWidths: [usableDxa],
+        width: { size: usableDxa, type: WidthType.DXA },
+        rows: [
+          new TableRow({
+            cantSplit: true,
+            children: [
+              simpleCell(`#${item.id}  ${item.subject}${badgeText}`, {
+                bg: SUB_HEADER,
+                color: primaryHex,
+                bold: true,
+                size: 21,
+                widthDxa: usableDxa,
+                keepNext: true,
+              }),
+            ],
+          }),
+        ],
+      })
+    );
+
+    // Metadata & custom fields table
+    const metaPairs: Array<[string, string, string, string]> = [
+      ['项目 / Project', item.project || '-', '责任人 / Assignee', item.assignedTo || '-'],
+      ['提出人 / Author', item.author || '-', '发现日期 / Start', item.startDate || '-'],
+      ['整改期限 / Due', item.dueDate || '-', '关闭时间 / Closed', item.closedOn || '-'],
+    ];
+    for (let i = 0; i < item.customFieldsList.length; i += 2) {
+      const left = item.customFieldsList[i];
+      const right = item.customFieldsList[i + 1];
+      metaPairs.push([
+        left.name,
+        left.value.trim() || '-',
+        right ? right.name : '',
+        right ? right.value.trim() || '-' : '',
+      ]);
+    }
+
+    docChildren.push(
+      new Table({
+        layout: TableLayoutType.FIXED,
+        columnWidths: metaWidths,
+        width: { size: usableDxa, type: WidthType.DXA },
+        rows: metaPairs.map(
+          ([k1, v1, k2, v2]) =>
+            new TableRow({
+              cantSplit: true,
+              children: [
+                simpleCell(k1, { bg: META_LABEL, bold: true, size: 17, widthDxa: metaWidths[0] }),
+                simpleCell(v1, { size: 17, widthDxa: metaWidths[1] }),
+                simpleCell(k2, { bg: META_LABEL, bold: true, size: 17, widthDxa: metaWidths[2] }),
+                simpleCell(v2, { size: 17, widthDxa: metaWidths[3] }),
+              ],
+            })
+        ),
+      })
+    );
+
+    // Description
+    const descText = cleanRichText(item.description || '').trim();
+    if (descText) {
+      docChildren.push(
+        new Table({
+          layout: TableLayoutType.FIXED,
+          columnWidths: [usableDxa],
+          width: { size: usableDxa, type: WidthType.DXA },
+          rows: [
+            new TableRow({
+              cantSplit: true,
+              children: [
+                new TableCell({
+                  borders: cellBorders,
+                  width: { size: usableDxa, type: WidthType.DXA },
+                  margins: { top: 70, bottom: 70, left: 95, right: 95 },
+                  children: [
+                    paraText('详细说明 / Description', { bold: true, size: 17, color: primaryHex, spacingAfter: 30 }),
+                    ...descText.split('\n').map((line) => paraText(line, { size: 18, color: '0F172A', spacingAfter: 20 })),
+                  ],
+                }),
+              ],
+            }),
+          ],
+        })
+      );
+    }
+
+    // Photo comparison slots
+    if (item.hasAnyMediaSlots) {
+      for (const pair of item.slotPairs) {
+        if (pair.right) {
+          docChildren.push(
+            new Table({
+              layout: TableLayoutType.FIXED,
+              columnWidths: photoPairWidths,
+              width: { size: usableDxa, type: WidthType.DXA },
+              rows: [
+                new TableRow({
+                  cantSplit: true,
+                  children: [
+                    new TableCell({
+                      borders: cellBorders,
+                      width: { size: photoPairWidths[0], type: WidthType.DXA },
+                      margins: { top: 70, bottom: 70, left: 80, right: 80 },
+                      children: buildCompactIssueImageParagraphs(pair.left.label, pair.left.primary, usableWidthPx / 2 - 20, 220),
+                    }),
+                    new TableCell({
+                      borders: cellBorders,
+                      width: { size: photoPairWidths[1], type: WidthType.DXA },
+                      margins: { top: 70, bottom: 70, left: 80, right: 80 },
+                      children: buildCompactIssueImageParagraphs(pair.right.label, pair.right.primary, usableWidthPx / 2 - 20, 220),
+                    }),
+                  ],
+                }),
+              ],
+            })
+          );
+        } else {
+          docChildren.push(
+            new Table({
+              layout: TableLayoutType.FIXED,
+              columnWidths: [usableDxa],
+              width: { size: usableDxa, type: WidthType.DXA },
+              rows: [
+                new TableRow({
+                  cantSplit: true,
+                  children: [
+                    new TableCell({
+                      borders: cellBorders,
+                      width: { size: usableDxa, type: WidthType.DXA },
+                      margins: { top: 70, bottom: 70, left: 80, right: 80 },
+                      children: buildCompactIssueImageParagraphs(pair.left.label, pair.left.primary, usableWidthPx - 40, 280),
+                    }),
+                  ],
+                }),
+              ],
+            })
+          );
+        }
+      }
+    }
+
+    // Other attachment photos
+    if (item.hasOtherImages) {
+      const otherChildren: Paragraph[] = [
+        paraText(`其他附件图片 / Other Attachment Photos (${item.otherAttachmentImages.length})`, {
+          bold: true,
+          size: 17,
+          color: primaryHex,
+          spacingAfter: 30,
+        }),
+      ];
+      for (const img of item.otherAttachmentImages.slice(0, 6)) {
+        otherChildren.push(
+          ...buildCompactIssueImageParagraphs(`${img.fieldLabel} · ${img.filename}`, img, usableWidthPx - 60, 200)
+        );
+      }
+      docChildren.push(
+        new Table({
+          layout: TableLayoutType.FIXED,
+          columnWidths: [usableDxa],
+          width: { size: usableDxa, type: WidthType.DXA },
+          rows: [
+            new TableRow({
+              children: [
+                new TableCell({
+                  borders: cellBorders,
+                  width: { size: usableDxa, type: WidthType.DXA },
+                  margins: { top: 70, bottom: 70, left: 80, right: 80 },
+                  children: otherChildren,
+                }),
+              ],
+            }),
+          ],
+        })
+      );
+    }
+
+    // Non-image attachments
+    if (item.hasNonImageAttachments) {
+      docChildren.push(
+        new Table({
+          layout: TableLayoutType.FIXED,
+          columnWidths: [usableDxa],
+          width: { size: usableDxa, type: WidthType.DXA },
+          rows: [
+            new TableRow({
+              cantSplit: true,
+              children: [
+                new TableCell({
+                  borders: cellBorders,
+                  width: { size: usableDxa, type: WidthType.DXA },
+                  margins: { top: 60, bottom: 60, left: 90, right: 90 },
+                  children: [
+                    paraText('其他非图片附件 / Non-Image Files', { bold: true, size: 17, color: '475569', spacingAfter: 25 }),
+                    ...item.nonImageAttachments.map((f) =>
+                      paraText(`• ${f.filename} (${f.filesizeLabel})`, { size: 16, color: '1E293B', spacingAfter: 18 })
+                    ),
+                  ],
+                }),
+              ],
+            }),
+          ],
+        })
+      );
+    }
+
+    // History & Journals
+    if (dataset.includeJournals && item.hasJournals) {
+      const jWidths = computeDxaColumnWidths([22, 16, 62], usableDxa);
+      docChildren.push(
+        paraText('处理记录 / History & Journals', {
+          bold: true,
+          size: 18,
+          color: primaryHex,
+          spacingBefore: 80,
+          spacingAfter: 30,
+          keepNext: true,
+        }),
+        new Table({
+          layout: TableLayoutType.FIXED,
+          columnWidths: jWidths,
+          width: { size: usableDxa, type: WidthType.DXA },
+          rows: [
+            new TableRow({
+              tableHeader: true,
+              cantSplit: true,
+              children: [
+                simpleCell('时间 / Time', { bg: META_LABEL, bold: true, size: 16, widthDxa: jWidths[0] }),
+                simpleCell('人员 / User', { bg: META_LABEL, bold: true, size: 16, widthDxa: jWidths[1] }),
+                simpleCell('变更与备注 / Details & Notes', { bg: META_LABEL, bold: true, size: 16, widthDxa: jWidths[2] }),
+              ],
+            }),
+            ...item.journals.map((j) => {
+              const notesText = cleanRichText(j.notes || '').trim();
+              const combined = [j.changesSummary, notesText].filter(Boolean).join('\n') || '-';
+              return new TableRow({
+                cantSplit: true,
+                children: [
+                  simpleCell(j.createdOn, { size: 16, widthDxa: jWidths[0] }),
+                  simpleCell(j.user, { size: 16, widthDxa: jWidths[1] }),
+                  simpleCell(combined, { size: 16, widthDxa: jWidths[2] }),
+                ],
+              });
+            }),
+          ],
+        })
+      );
+    }
+  });
+
+  const doc = new Document({
+    styles: {
+      default: {
+        document: {
+          run: { font: WORD_FONT, size: 19, color: '1E293B' },
+        },
+      },
+    },
+    sections: [
+      {
+        properties: {
+          page: {
+            size: { orientation: PageOrientation.PORTRAIT },
+            margin: { top: 820, right: 800, bottom: 820, left: 800 },
+          },
+        },
+        headers: {
+          default: new Header({
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.RIGHT,
+                children: [
+                  runText(`${dataset.companyName} · ${dataset.projectTitle} | ${dataset.titleEn}`, {
+                    size: 16,
+                    color: '64748B',
+                  }),
+                ],
+              }),
+            ],
+          }),
+        },
+        footers: {
+          default: new Footer({
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: [
+                  runText(`Generated on ${dataset.generatedDate}   |   Page `, { size: 16, color: '64748B' }),
+                  new TextRun({ children: [PageNumber.CURRENT], size: 16, color: '64748B', font: WORD_FONT }),
+                  runText(' / ', { size: 16, color: '64748B' }),
+                  new TextRun({ children: [PageNumber.TOTAL_PAGES], size: 16, color: '64748B', font: WORD_FONT }),
+                ],
+              }),
+            ],
+          }),
+        },
+        children: docChildren,
+      },
+    ],
+  });
+
+  const buf = await Packer.toBuffer(doc);
+  return Buffer.from(buf);
+}

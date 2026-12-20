@@ -211,14 +211,19 @@ export async function runReportPipeline(
   }
 
   const excelTpl =
-    options.formats.includes('xlsx') && options.excelTemplate && options.excelTemplate !== 'default'
-      ? await loadExcelTemplate(options.excelTemplate)
+    options.formats.includes('xlsx')
+      ? options.customExcelLayout
+        ? options.customExcelLayout
+        : options.excelTemplate && options.excelTemplate !== 'default'
+          ? await loadExcelTemplate(options.excelTemplate)
+          : null
       : null;
 
   const needsJournals =
     options.includeJournals ||
     Boolean(options.templateLayout?.cardRows.some((r) => r.blocks.some((b) => b.kind === 'journals'))) ||
-    Boolean(excelTpl?.requiresJournals);
+    Boolean(excelTpl?.requiresJournals) ||
+    Boolean(options.customHtmlTemplate && /\bjournals\b|\blatestNotes\b/i.test(options.customHtmlTemplate));
 
   if (needsJournals) {
     onProgress?.({ stage: 'journals', percent: 28, message: `正在抓取 ${issues.length} 条记录的历史备注与变更详情...` });

@@ -1,0 +1,49 @@
+<%
+  selected_issues = Array(@issues || local_assigns[:issues])
+  selected_ids = selected_issues.map(&:id)
+  ctx_project = selected_issues.map(&:project).uniq.size == 1 ? selected_issues.first.project : nil
+  is_single = selected_ids.size == 1 ? '1' : '0'
+  custom_tpls = if defined?(EngineeringReportTemplate) && EngineeringReportTemplate.available_table?
+                  EngineeringReportTemplate.for_project_and_global(ctx_project).for_target(is_single == '1').sorted.limit(5).to_a
+                else
+                  []
+                end
+
+  base_params = {
+    issue_ids: selected_ids,
+    single_issue: is_single
+  }
+  base_params[:project_id] = ctx_project.identifier if ctx_project
+%>
+<li class="folder">
+  <a href="#" class="submenu icon icon-report" onclick="return false;"><%= l(:label_engineering_report_export) %></a>
+  <ul>
+    <li>
+      <%= link_to l(:label_engineering_report_quick_sancha),
+                  engineering_report_modal_path(base_params.merge(quick_mode: 'sancha_xlsx', format: :js)),
+                  remote: true, method: :post, class: 'icon icon-file' %>
+    </li>
+    <li>
+      <%= link_to l(:label_engineering_report_quick_pdf),
+                  engineering_report_modal_path(base_params.merge(quick_mode: 'pdf', format: :js)),
+                  remote: true, method: :post, class: 'icon icon-file' %>
+    </li>
+    <li>
+      <%= link_to l(:label_engineering_report_quick_docx),
+                  engineering_report_modal_path(base_params.merge(quick_mode: 'docx', format: :js)),
+                  remote: true, method: :post, class: 'icon icon-file' %>
+    </li>
+    <% custom_tpls.each do |tpl| %>
+      <li>
+        <%= link_to tpl.name,
+                    engineering_report_modal_path(base_params.merge(quick_mode: 'custom_tpl', quick_custom_template_id: tpl.id, format: :js)),
+                    remote: true, method: :post, class: 'icon icon-preview' %>
+      </li>
+    <% end %>
+    <li>
+      <%= link_to l(:label_engineering_report_quick_custom),
+                  engineering_report_modal_path(base_params.merge(format: :js)),
+                  remote: true, method: :post, class: 'icon icon-settings' %>
+    </li>
+  </ul>
+</li>

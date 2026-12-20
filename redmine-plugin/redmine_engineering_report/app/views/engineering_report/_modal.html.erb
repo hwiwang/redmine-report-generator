@@ -1,0 +1,298 @@
+<h3 class="title"><%= l(:label_engineering_report_export) %></h3>
+
+<div id="rer-modal-body" style="font-size:13px;line-height:1.5;">
+  <% if @engine_warning.present? %>
+    <div class="flash warning" style="margin:0 0 10px;padding:6px 10px;">
+      <%= h(@engine_warning) %>
+    </div>
+  <% end %>
+
+  <div style="margin-bottom:10px;padding:8px 10px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:4px;">
+    <% if @single_issue && @issue_ids.size == 1 %>
+      <strong>导出范围：</strong>单条问题 <code>#<%= @issue_ids.first %></code>（PDF/Word 默认精简单条问题卡片，无封面与统计汇总页）
+    <% elsif @issue_ids.any? && !@quick_mode %>
+      <strong>导出范围：</strong>
+      <label style="margin-right:12px;">
+        <input type="radio" name="rer_scope" value="selected" checked /> 仅导出已勾选的 <strong><%= @issue_ids.size %></strong> 条问题
+      </label>
+      <label>
+        <input type="radio" name="rer_scope" value="filtered_list" /> 导出当前列表全部筛选结果
+      </label>
+    <% elsif @issue_ids.any? %>
+      <strong>导出范围：</strong>已选择 <strong><%= @issue_ids.size %></strong> 条问题（<%= @issue_ids.first(8).map { |id| "##{id}" }.join(', ') %><%= ' ...' if @issue_ids.size > 8 %>）
+    <% else %>
+      <strong>导出范围：</strong>当前列表筛选结果<%= @query_id ? "（已保存查询 ##{@query_id}）" : '（含当前临时筛选与排序条件）' %>
+    <% end %>
+  </div>
+
+  <form id="rer-export-form" onsubmit="return false;">
+    <div class="box tabular" style="padding:10px 14px;margin-bottom:10px;">
+      <% if @custom_templates.any? %>
+        <p>
+          <label for="rer-tpl-select">报告模板</label>
+          <select id="rer-tpl-select" style="min-width:260px;">
+            <optgroup label="内置引擎方案">
+              <option value="builtin" selected>使用下方内置方案与模板配置</option>
+            </optgroup>
+            <optgroup label="自定义模板（数据库）">
+              <% @custom_templates.each do |tpl| %>
+                <% kind_tag = case tpl.template_kind
+                              when EngineeringReportTemplate::KIND_EXCEL_LAYOUT then 'Excel布局'
+                              when EngineeringReportTemplate::KIND_HTML_HANDLEBARS then 'HTML/PDF'
+                              else 'JSON方案'
+                              end %>
+                <option value="custom:<%= tpl.id %>"
+                        data-kind="<%= tpl.template_kind %>"
+                        data-orientation="<%= tpl.orientation %>"
+                        <%= 'selected' if @quick_custom_template_id.to_s == tpl.id.to_s %>>
+                  [<%= kind_tag %><%= tpl.project_id.nil? ? '·全局' : '' %>] <%= tpl.name %>
+                </option>
+              <% end %>
+            </optgroup>
+          </select>
+        </p>
+      <% else %>
+        <input type="hidden" id="rer-tpl-select" value="builtin" />
+      <% end %>
+
+      <p id="rer-format-row">
+        <label>输出格式</label>
+        <label style="float:none;margin-left:0;margin-right:12px;width:auto;font-weight:normal;">
+          <input type="checkbox" name="rer_fmt" value="xlsx" <%= 'checked' if @quick_mode.blank? || @quick_mode == 'sancha_xlsx' %> /> Excel (.xlsx)
+        </label>
+        <label style="float:none;margin-left:0;margin-right:12px;width:auto;font-weight:normal;">
+          <input type="checkbox" name="rer_fmt" value="pdf" <%= 'checked' if @quick_mode == 'pdf' %> /> PDF (.pdf)
+        </label>
+        <label style="float:none;margin-left:0;width:auto;font-weight:normal;">
+          <input type="checkbox" name="rer_fmt" value="docx" <%= 'checked' if @quick_mode == 'docx' %> /> Word (.docx)
+        </label>
+      </p>
+
+      <p id="rer-profile-row">
+        <label for="rer-profile-select">内置报告方案</label>
+        <select id="rer-profile-select" style="min-width:260px;">
+          <% @engine_profiles.each do |prof| %>
+            <option value="<%= h(prof['id']) %>" <%= 'selected' if prof['id'] == @default_profile %>><%= h(prof['name']) %></option>
+          <% end %>
+        </select>
+      </p>
+
+      <p id="rer-excel-tpl-row">
+        <label for="rer-excel-tpl-select">Excel 模板</label>
+        <select id="rer-excel-tpl-select" style="min-width:260px;">
+          <% @engine_excel_templates.each do |tpl| %>
+            <option value="<%= h(tpl['id']) %>" <%= 'selected' if tpl['id'] == @default_excel %>><%= h(tpl['name']) %></option>
+          <% end %>
+        </select>
+      </p>
+
+      <p>
+        <label for="rer-title-input">报告主标题</label>
+        <input id="rer-title-input" type="text" style="width:92%;max-width:340px;"
+               value="<%= h(@single_issue && @issue_ids.size == 1 ? "#{@project_name} 问题 ##{@issue_ids.first} 详情报告" : "#{@project_name} 问题汇总报告") %>" />
+      </p>
+
+      <% unless @single_issue %>
+        <p id="rer-group-row">
+          <label for="rer-group-select">分组维度</label>
+          <select id="rer-group-select" style="min-width:200px;">
+            <option value="none">不分组</option>
+            <option value="project">项目 (Project)</option>
+            <option value="tracker">类型 (Tracker)</option>
+            <option value="status">状态 (Status)</option>
+            <option value="priority">等级 (Priority)</option>
+            <option value="assignedTo">责任人 (Assignee)</option>
+            <% @custom_fields.each do |cf| %>
+              <option value="cf_<%= cf.id %>"><%= h(cf.name) %></option>
+            <% end %>
+          </select>
+        </p>
+
+        <p id="rer-subtitle-row">
+          <label for="rer-subtitle-field">副标题取值</label>
+          <select id="rer-subtitle-field" style="min-width:200px;">
+            <option value="">无 / 手动</option>
+            <% @custom_fields.each do |cf| %>
+              <option value="cf_<%= cf.id %>">自动取：<%= h(cf.name) %></option>
+            <% end %>
+          </select>
+        </p>
+      <% end %>
+
+      <p id="rer-orientation-row">
+        <label for="rer-orientation">纸张方向</label>
+        <select id="rer-orientation">
+          <option value="portrait">纵向 (Portrait)</option>
+          <option value="landscape">横向 (Landscape)</option>
+        </select>
+      </p>
+
+      <p>
+        <label for="rer-journals">处理记录</label>
+        <input id="rer-journals" type="checkbox" checked /> 包含历史备注与变更日志
+      </p>
+    </div>
+
+    <div id="rer-progress-wrap" style="display:none;margin-bottom:10px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:4px;background:#f8fafc;">
+      <div style="height:8px;background:#e2e8f0;border-radius:4px;overflow:hidden;margin-bottom:6px;">
+        <div id="rer-progress-bar" style="height:100%;width:0%;background:#1b365d;transition:width 0.25s;"></div>
+      </div>
+      <div id="rer-progress-text" style="font-size:12px;color:#334155;">准备就绪...</div>
+      <div id="rer-download-links" style="margin-top:8px;"></div>
+    </div>
+
+    <p class="buttons" style="text-align:right;margin:8px 0 0;">
+      <button type="button" id="rer-submit-btn" style="background:#1b365d;color:#fff;border:none;border-radius:4px;padding:6px 14px;cursor:pointer;font-weight:bold;">
+        开始导出
+      </button>
+      <input type="button" value="<%= l(:button_close) %>" onclick="if (typeof hideModal === 'function') { hideModal(this); } else { var m = document.getElementById('ajax-modal'); if (m) m.style.display='none'; }" />
+    </p>
+  </form>
+</div>
+
+<script>
+(function() {
+  var tplSel = document.getElementById('rer-tpl-select');
+  var submitBtn = document.getElementById('rer-submit-btn');
+  var progressWrap = document.getElementById('rer-progress-wrap');
+  var progressBar = document.getElementById('rer-progress-bar');
+  var progressText = document.getElementById('rer-progress-text');
+  var dlLinks = document.getElementById('rer-download-links');
+  var excelRow = document.getElementById('rer-excel-tpl-row');
+  var profileRow = document.getElementById('rer-profile-row');
+
+  function syncUi() {
+    var selectedOpt = tplSel && tplSel.options ? tplSel.options[tplSel.selectedIndex] : null;
+    var kind = selectedOpt ? selectedOpt.getAttribute('data-kind') : null;
+    var isCustom = tplSel && tplSel.value && tplSel.value.indexOf('custom:') === 0;
+    if (profileRow) profileRow.style.display = isCustom ? 'none' : '';
+    if (excelRow) excelRow.style.display = (isCustom && (kind === 'excel_layout' || kind === 'html_handlebars')) ? 'none' : '';
+    if (selectedOpt && selectedOpt.getAttribute('data-orientation')) {
+      var oSel = document.getElementById('rer-orientation');
+      if (oSel) oSel.value = selectedOpt.getAttribute('data-orientation');
+    }
+  }
+  if (tplSel && tplSel.tagName === 'SELECT') {
+    tplSel.addEventListener('change', syncUi);
+  }
+  syncUi();
+
+  function setStatus(percent, text, isErr) {
+    progressWrap.style.display = 'block';
+    progressBar.style.width = Math.max(0, Math.min(100, percent)) + '%';
+    progressBar.style.background = isErr ? '#dc2626' : '#1b365d';
+    progressText.style.color = isErr ? '#b91c1c' : '#334155';
+    progressText.textContent = text;
+  }
+
+  function startExport() {
+    var fmts = [];
+    document.querySelectorAll('#rer-export-form input[name="rer_fmt"]:checked').forEach(function(cb) {
+      fmts.push(cb.value);
+    });
+
+    var customTplId = '';
+    var selectedKind = '';
+    if (tplSel && tplSel.value && tplSel.value.indexOf('custom:') === 0) {
+      customTplId = tplSel.value.slice('custom:'.length);
+      var opt = tplSel.options[tplSel.selectedIndex];
+      selectedKind = opt ? (opt.getAttribute('data-kind') || '') : '';
+      if (selectedKind === 'excel_layout' && fmts.indexOf('xlsx') === -1) fmts = ['xlsx'];
+      if (selectedKind === 'html_handlebars' && fmts.indexOf('pdf') === -1) fmts = ['pdf'];
+    }
+
+    if (fmts.length === 0) {
+      setStatus(0, '请至少选择一种输出格式。', true);
+      return;
+    }
+
+    var scopeRadio = document.querySelector('input[name="rer_scope"]:checked');
+    var exportScope = scopeRadio ? scopeRadio.value : 'selected';
+    var csrf = document.querySelector('meta[name="csrf-token"]');
+    var headers = { 'Content-Type': 'application/json' };
+    if (csrf) headers['X-CSRF-Token'] = csrf.getAttribute('content');
+
+    var payload = {
+      project_id: <%= @project&.identifier.to_json.html_safe %>,
+      project_name: <%= @project_name.to_json.html_safe %>,
+      query_id: <%= @query_id.to_json.html_safe %>,
+      raw_query_params: <%= @raw_query_params.to_json.html_safe %>,
+      issue_ids: <%= @issue_ids.to_json.html_safe %>,
+      export_scope: exportScope,
+      single_issue: <%= (@single_issue ? '1' : '0').to_json.html_safe %>,
+      formats: fmts,
+      profile_id: document.getElementById('rer-profile-select') ? document.getElementById('rer-profile-select').value : '',
+      excel_template: document.getElementById('rer-excel-tpl-select') ? document.getElementById('rer-excel-tpl-select').value : '',
+      custom_template_id: customTplId,
+      title_zh: document.getElementById('rer-title-input') ? document.getElementById('rer-title-input').value : '',
+      group_by: document.getElementById('rer-group-select') ? document.getElementById('rer-group-select').value : 'none',
+      subtitle_field: document.getElementById('rer-subtitle-field') ? document.getElementById('rer-subtitle-field').value : '',
+      orientation: document.getElementById('rer-orientation') ? document.getElementById('rer-orientation').value : 'portrait',
+      include_journals: document.getElementById('rer-journals') && document.getElementById('rer-journals').checked ? '1' : '0'
+    };
+
+    submitBtn.disabled = true;
+    dlLinks.innerHTML = '';
+    setStatus(5, '正在提交导出任务...', false);
+
+    fetch('<%= engineering_report_export_path %>', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: headers,
+      body: JSON.stringify(payload)
+    })
+    .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, data: d }; }); })
+    .then(function(res) {
+      if (!res.ok || !res.data.jobId) {
+        throw new Error(res.data.error || '创建导出任务失败');
+      }
+      var jobId = res.data.jobId;
+      var jobToken = res.data.jobToken || '';
+      var poll = function() {
+        var statusUrl = '<%= engineering_report_status_path(job_id: "__JOB__") %>'.replace('__JOB__', encodeURIComponent(jobId));
+        if (jobToken) statusUrl += (statusUrl.indexOf('?') >= 0 ? '&' : '?') + 'job_token=' + encodeURIComponent(jobToken);
+        fetch(statusUrl, { credentials: 'same-origin' })
+          .then(function(r) { return r.json(); })
+          .then(function(job) {
+            if (job.status === 'error') {
+              submitBtn.disabled = false;
+              setStatus(100, '导出失败: ' + (job.error || '未知错误'), true);
+              return;
+            }
+            if (job.status === 'done') {
+              submitBtn.disabled = false;
+              setStatus(100, '导出完成（共 ' + (job.totalIssues || 0) + ' 条记录）', false);
+              var html = [];
+              if (job.zipFile) {
+                html.push('<a href="' + job.zipFile.downloadUrl + '" style="display:inline-block;margin-right:8px;padding:4px 10px;background:#1b365d;color:#fff;border-radius:4px;text-decoration:none;">打包下载 ZIP</a>');
+              }
+              (job.files || []).forEach(function(f) {
+                html.push('<a href="' + f.downloadUrl + '" style="display:inline-block;margin-right:8px;padding:4px 10px;background:#0f766e;color:#fff;border-radius:4px;text-decoration:none;">下载 ' + f.format.toUpperCase() + ' (' + f.filename + ')</a>');
+              });
+              dlLinks.innerHTML = html.join('');
+              return;
+            }
+            var ev = (job.events && job.events.length) ? job.events[job.events.length - 1] : null;
+            setStatus(ev ? (ev.percent || 10) : 10, ev ? ev.message : '正在处理...', false);
+            setTimeout(poll, 900);
+          })
+          .catch(function(err) {
+            submitBtn.disabled = false;
+            setStatus(100, '轮询状态失败: ' + err.message, true);
+          });
+      };
+      poll();
+    })
+    .catch(function(err) {
+      submitBtn.disabled = false;
+      setStatus(0, err.message, true);
+    });
+  }
+
+  submitBtn.addEventListener('click', startExport);
+
+  <% if @quick_mode.present? %>
+  startExport();
+  <% end %>
+})();
+</script>

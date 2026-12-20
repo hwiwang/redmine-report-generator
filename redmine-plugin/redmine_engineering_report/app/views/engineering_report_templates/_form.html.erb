@@ -1,0 +1,88 @@
+<%= error_messages_for 'template' %>
+
+<div class="box tabular">
+  <p>
+    <%= f.text_field :name, size: 60, required: true %>
+  </p>
+  <p>
+    <%= f.select :template_kind, options_for_select([
+      [l(:label_engineering_report_kind_html_handlebars), EngineeringReportTemplate::KIND_HTML_HANDLEBARS],
+      [l(:label_engineering_report_kind_excel_layout), EngineeringReportTemplate::KIND_EXCEL_LAYOUT],
+      [l(:label_engineering_report_kind_preset_json), EngineeringReportTemplate::KIND_PRESET_JSON]
+    ], @template.template_kind), {}, id: 'ert-kind-select' %>
+  </p>
+  <p>
+    <%= f.select :target_scope, options_for_select([
+      [l(:label_engineering_report_scope_both), EngineeringReportTemplate::SCOPE_BOTH],
+      [l(:label_engineering_report_scope_issue_list), EngineeringReportTemplate::SCOPE_ISSUE_LIST],
+      [l(:label_engineering_report_scope_single_issue), EngineeringReportTemplate::SCOPE_SINGLE_ISSUE]
+    ], @template.target_scope) %>
+  </p>
+  <p>
+    <%= f.select :orientation, options_for_select([
+      [l(:label_engineering_report_orientation_portrait), 'portrait'],
+      [l(:label_engineering_report_orientation_landscape), 'landscape']
+    ], @template.orientation) %>
+  </p>
+  <p>
+    <%= f.check_box :is_default %>
+  </p>
+  <p>
+    <%= f.text_area :description, rows: 2, style: 'width: 90%;' %>
+  </p>
+  <p>
+    <label>快速起步示例</label>
+    <button type="button" id="ert-load-starter" class="button-small">插入当前类型的标准示例模板</button>
+    <em class="info">会替换下方模板内容（及 CSS，仅 HTML 类型），方便快速在此基础上修改。</em>
+  </p>
+  <p>
+    <%= f.text_area :content, rows: 24, required: true, id: 'ert-content-area', style: 'width: 98%; font-family: Consolas, Menlo, Monaco, monospace; font-size: 12px;' %>
+  </p>
+  <p id="ert-css-row">
+    <%= f.text_area :custom_css, rows: 10, id: 'ert-css-area', style: 'width: 98%; font-family: Consolas, Menlo, Monaco, monospace; font-size: 12px;' %>
+  </p>
+</div>
+
+<fieldset class="box" id="ert-helper-box">
+  <legend>HTML/Handlebars 可用变量与辅助函数速查</legend>
+  <div style="font-size:12px;color:#334155;line-height:1.7;">
+    <code>{{titleZh}}</code> / <code>{{titleEn}}</code> / <code>{{projectTitle}}</code> / <code>{{generatedDate}}</code> / <code>{{preparedBy}}</code> / <code>{{singleIssueMode}}</code><br/>
+    单条快捷键：<code>{{issue.id}}</code>、<code>{{issue.subject}}</code>、<code>{{issue.status}}</code>、<code>{{issue.priority}}</code>、<code>{{issue.assignedTo}}</code>、<code>{{issue.description}}</code><br/>
+    列表遍历：<code>{{#each issues}} ... {{inc @index}} {{id}} {{subject}} ... {{/each}}</code><br/>
+    自定义字段：<code>{{cf issue "Unit"}}</code> 或 <code>{{cf this "cf_6"}}</code> &nbsp;|&nbsp;
+    照片槽位：<code>&lt;img src="{{slotImg issue "As-found"}}" /&gt;</code> &nbsp;|&nbsp;
+    空值占位：<code>{{orDash assignedTo}}</code> &nbsp;|&nbsp;
+    判断：<code>{{#if (eq status "Closed")}}...{{/if}}</code>
+  </div>
+</fieldset>
+
+<script>
+(function() {
+  var starters = <%= (@starters || EngineeringReportTemplate.starter_templates).to_json.html_safe %>;
+  var kindSel = document.getElementById('ert-kind-select');
+  var cssRow = document.getElementById('ert-css-row');
+  var helperBox = document.getElementById('ert-helper-box');
+  var starterBtn = document.getElementById('ert-load-starter');
+  var contentArea = document.getElementById('ert-content-area');
+  var cssArea = document.getElementById('ert-css-area');
+
+  function syncKindUi() {
+    var isHtml = kindSel && kindSel.value === 'html_handlebars';
+    if (cssRow) cssRow.style.display = isHtml ? '' : 'none';
+    if (helperBox) helperBox.style.display = isHtml ? '' : 'none';
+  }
+
+  if (kindSel) kindSel.addEventListener('change', syncKindUi);
+  if (starterBtn) {
+    starterBtn.addEventListener('click', function() {
+      var k = kindSel ? kindSel.value : 'html_handlebars';
+      var s = starters[k];
+      if (!s) return;
+      if (contentArea.value.trim() && !confirm('确定要用标准示例覆盖当前编辑器中的内容吗？')) return;
+      contentArea.value = s.content || '';
+      if (cssArea && k === 'html_handlebars') cssArea.value = s.css || '';
+    });
+  }
+  syncKindUi();
+})();
+</script>

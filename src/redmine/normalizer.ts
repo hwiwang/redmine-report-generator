@@ -593,6 +593,10 @@ export function buildReportDataset(
     stats,
     groups,
     issues: normalized,
+    singleIssueMode: Boolean(options.singleIssueMode),
+    customExcelLayout: options.customExcelLayout,
+    customHtmlTemplate: options.customHtmlTemplate,
+    customCss: options.customCss,
   };
 }
 

@@ -14,6 +14,7 @@ import {
   HttpError,
   isProjectAllowed,
   verifyManagerAccess,
+  verifyPluginUserAccess,
 } from '../redmine/auth.js';
 import { RedmineClient } from '../redmine/client.js';
 import { MediaService } from '../redmine/media.js';
@@ -21,6 +22,7 @@ import { startMediaCacheCleanupScheduler } from '../redmine/media-cache.js';
 import { buildReportDataset, normalizeIssue } from '../redmine/normalizer.js';
 import {
   ManagerAuthContext,
+  ProfileColumnConfig,
   ProgressEvent,
   RedmineAuth,
   RedmineMetadata,
@@ -50,7 +52,81 @@ const filterSchema = z.object({
   updatedFrom: z.string().optional(),
   updatedTo: z.string().optional(),
   customFieldFilters: z.record(z.string()).optional(),
+  rawQueryParams: z.array(z.tuple([z.string().max(120), z.string().max(500)])).max(200).optional(),
   limit: z.number().int().positive().max(5000).optional(),
+});
+
+const excelColumnSourceSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('index') }),
+  z.object({ kind: z.literal('field'), fieldKey: z.string().min(1) }),
+  z.object({
+    kind: z.literal('customField'),
+    matchNames: z.array(z.string()),
+    fallbackKey: z.string().optional(),
+  }),
+  z.object({
+    kind: z.literal('date'),
+    primaryField: z.string().min(1),
+    fallbackField: z.string().optional(),
+    format: z.string().optional(),
+  }),
+  z.object({
+    kind: z.literal('image'),
+    matchSlotNames: z.array(z.string()),
+    fallbackSlotIndex: z.number().int().min(0).optional(),
+    emptyFallback: z.literal('latestJournalNote').optional(),
+  }),
+  z.object({ kind: z.literal('closureDate'), format: z.string().optional() }),
+  z.object({
+    kind: z.literal('closureStatus'),
+    closedText: z.string().optional(),
+    openText: z.string().optional(),
+  }),
+  z.object({ kind: z.literal('blank') }),
+]);
+
+const customExcelLayoutSchema = z.object({
+  id: z.string().min(1).max(120),
+  name: z.string().min(1).max(255),
+  description: z.string().optional(),
+  sheetName: z.string().min(1).max(31),
+  defaultTitleZh: z.string().default('工程问题汇总表'),
+  requiresJournals: z.boolean().optional(),
+  fontFamily: z.string().default('宋体'),
+  imageCell: z.object({
+    maxWidthPx: z.number().min(40).max(800).default(175),
+    maxHeightPx: z.number().min(40).max(600).default(118),
+    rowHeightPt: z.number().min(20).max(400).default(102),
+  }),
+  unitProjectLabel: z.string().optional(),
+  unitField: z
+    .object({
+      matchNames: z.array(z.string()),
+      fallbackKey: z.string().optional(),
+    })
+    .optional(),
+  groupHeaders: z
+    .array(
+      z.object({
+        startCol: z.number().int().min(1),
+        endCol: z.number().int().min(1),
+        kind: z.enum(['unitProject', 'label']).optional(),
+        label: z.string().optional(),
+        align: z.enum(['left', 'center', 'right']).optional(),
+      })
+    )
+    .default([]),
+  columns: z
+    .array(
+      z.object({
+        header: z.string(),
+        width: z.number().min(3).max(120),
+        align: z.enum(['left', 'center', 'right']).optional(),
+        source: excelColumnSourceSchema,
+      })
+    )
+    .min(1)
+    .max(60),
 });
 
 const columnSchema = z.object({
@@ -117,7 +193,7 @@ const optionsSchema = z.object({
   splitByGroup: z.boolean().default(false),
   includeJournals: z.boolean().default(false),
   formats: z.array(z.enum(['xlsx', 'docx', 'pdf'])).min(1),
-  columns: z.array(columnSchema).min(1),
+  columns: z.array(columnSchema).min(1).optional(),
   mediaSlots: z.array(keyLabelSchema).optional(),
   statDimensions: z.array(keyLabelSchema).optional(),
   templateLayout: templateLayoutSchema.optional(),
@@ -127,6 +203,10 @@ const optionsSchema = z.object({
   coverSignAutoFillFirst: z.boolean().optional(),
   orientation: z.enum(['portrait', 'landscape']).optional(),
   filterSummary: z.string().optional(),
+  singleIssueMode: z.boolean().optional(),
+  customExcelLayout: customExcelLayoutSchema.optional(),
+  customHtmlTemplate: z.string().max(512_000).optional(),
+  customCss: z.string().max(128_000).optional(),
 });
 
 const generateRequestSchema = z.object({
@@ -227,6 +307,34 @@ async function getSessionMetadata(
 
   session.metadataInFlight = fetchPromise;
   return fetchPromise;
+}
+
+const FALLBACK_DEFAULT_COLUMNS: ProfileColumnConfig[] = [
+  { key: 'id', labelZh: '编号', labelEn: 'ID', width: 10 },
+  { key: 'project', labelZh: '项目', labelEn: 'Project', width: 16 },
+  { key: 'tracker', labelZh: '类型', labelEn: 'Tracker', width: 15 },
+  { key: 'status', labelZh: '状态', labelEn: 'Status', width: 14 },
+  { key: 'priority', labelZh: '等级', labelEn: 'Priority', width: 11 },
+  { key: 'subject', labelZh: '主题', labelEn: 'Subject', width: 36 },
+  { key: 'description', labelZh: '说明', labelEn: 'Description', width: 32 },
+  { key: 'assignedTo', labelZh: '责任人', labelEn: 'Assignee', width: 14 },
+  { key: 'startDate', labelZh: '开始日期', labelEn: 'Start Date', width: 13 },
+  { key: 'dueDate', labelZh: '到期日期', labelEn: 'Due Date', width: 13 },
+];
+
+async function resolveReportColumns(
+  profileId?: string,
+  explicitColumns?: ProfileColumnConfig[]
+): Promise<ProfileColumnConfig[]> {
+  if (explicitColumns && explicitColumns.length > 0) {
+    return explicitColumns;
+  }
+  const profiles = await loadReportProfiles().catch(() => []);
+  const matched =
+    (profileId ? profiles.find((p) => p.id === profileId) : undefined) ||
+    profiles.find((p) => p.id === 'general') ||
+    profiles[0];
+  return matched?.columns?.length ? matched.columns : FALLBACK_DEFAULT_COLUMNS;
 }
 
 function buildRedmineAuthFromBody(parsed: z.infer<typeof authRequestSchema>): RedmineAuth {
@@ -363,11 +471,13 @@ export function createApiRouter(config: ServerConfig): Router {
       }
 
       const expectedPluginSecret = process.env.PLUGIN_SHARED_SECRET?.trim();
+      let hasVerifiedPluginSecret = false;
       if (expectedPluginSecret) {
         const providedSecret = req.header('X-Plugin-Secret')?.trim() || '';
         if (!providedSecret || !safeEqualString(providedSecret, expectedPluginSecret)) {
           throw new HttpError(403, '插件共享密钥校验失败（X-Plugin-Secret 无效）。');
         }
+        hasVerifiedPluginSecret = true;
       }
 
       const redmineUrl = await assertSafeResolvedHost(headerUrl);
@@ -375,7 +485,12 @@ export function createApiRouter(config: ServerConfig): Router {
         ? { type: 'apiKey', apiKey: headerKey }
         : { type: 'basic', username: headerUser!, password: headerPass! };
       const client = new RedmineClient(redmineUrl, auth);
-      const authContext = await verifyManagerAccess(client);
+      const trustPluginPermissions =
+        String(process.env.PLUGIN_TRUST_REDMINE_PERMISSIONS ?? 'true').trim().toLowerCase() !== 'false';
+      const authContext =
+        hasVerifiedPluginSecret && trustPluginPermissions
+          ? await verifyPluginUserAccess(client)
+          : await verifyManagerAccess(client);
       return {
         session: null,
         redmineUrl,
@@ -709,8 +824,10 @@ export function createApiRouter(config: ServerConfig): Router {
         limit: undefined,
         offset: 0,
       };
+      const resolvedColumns = await resolveReportColumns(parsed.options.profileId, parsed.options.columns);
       const options: ReportOptions = {
         ...parsed.options,
+        columns: resolvedColumns,
         companyName: parsed.options.companyName || ctx.companyName || config.companyName,
         projectTitle: parsed.options.projectTitle || ctx.projectTitle || config.projectTitle,
         preparedBy: parsed.options.preparedBy || ctx.authContext.user.name || ctx.authContext.user.login,
@@ -754,7 +871,8 @@ export function createApiRouter(config: ServerConfig): Router {
 
       const needsJournals =
         options.includeJournals ||
-        Boolean(options.templateLayout?.cardRows.some((r) => r.blocks.some((b) => b.kind === 'journals')));
+        Boolean(options.templateLayout?.cardRows.some((r) => r.blocks.some((b) => b.kind === 'journals'))) ||
+        Boolean(options.customHtmlTemplate && /\bjournals\b|\blatestNotes\b/i.test(options.customHtmlTemplate));
 
       if (needsJournals && shownCount > 0) {
         const displayedIds = new Set(slicedGroups.flatMap((g) => g.items.map((item) => item.id)));
@@ -827,8 +945,10 @@ export function createApiRouter(config: ServerConfig): Router {
         }
       };
 
+      const resolvedColumns = await resolveReportColumns(parsed.options.profileId, parsed.options.columns);
       const options: ReportOptions = {
         ...parsed.options,
+        columns: resolvedColumns,
         companyName: parsed.options.companyName || ctx.companyName || config.companyName,
         projectTitle: parsed.options.projectTitle || ctx.projectTitle || config.projectTitle,
         preparedBy: parsed.options.preparedBy || ctx.authContext.user.name || ctx.authContext.user.login,

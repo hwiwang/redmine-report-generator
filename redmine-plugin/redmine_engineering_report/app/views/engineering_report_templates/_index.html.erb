@@ -1,0 +1,77 @@
+<%
+  scope_project = @project
+  migration_ready = defined?(EngineeringReportTemplate) && EngineeringReportTemplate.available_table?
+  templates = if migration_ready
+                scope_project ? EngineeringReportTemplate.for_project_and_global(scope_project).sorted : EngineeringReportTemplate.global_only.sorted
+              else
+                []
+              end
+  new_path = scope_project ? new_project_engineering_report_template_path(scope_project) : new_engineering_report_template_path
+  import_path = scope_project ? new_import_project_engineering_report_templates_path(scope_project) : new_import_engineering_report_templates_path
+%>
+
+<% unless migration_ready %>
+  <div class="flash warning">
+    <%= l(:error_engineering_report_migration_required) %>
+  </div>
+<% else %>
+  <div class="contextual">
+    <%= link_to l(:label_engineering_report_template_new), new_path, class: 'icon icon-add' %>
+    <%= link_to l(:label_engineering_report_template_import), import_path, class: 'icon icon-import' %>
+  </div>
+
+  <p class="info" style="margin-top:0;">
+    <% if scope_project %>
+      当前项目可直接使用「全局模板」及本项目专属模板；仅项目管理员/拥有「管理工程报告模板」权限的角色可增删改本项目模板。
+    <% else %>
+      全局模板对所有启用了工程报告导出权限的项目可见。支持导入 Web 工作台导出的 JSON 方案、自定义 Excel 布局 JSON 或插件导出的模板文件。
+    <% end %>
+  </p>
+
+  <% if templates.empty? %>
+    <p class="nodata"><%= l(:label_no_data) %></p>
+  <% else %>
+    <table class="list">
+      <thead>
+        <tr>
+          <th><%= l(:field_name) %></th>
+          <th><%= l(:field_template_kind) %></th>
+          <th><%= l(:field_target_scope) %></th>
+          <th><%= l(:field_orientation) %></th>
+          <th>归属</th>
+          <th><%= l(:field_author) %></th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% templates.each do |tpl| %>
+          <% can_edit = tpl.project_id.nil? ? User.current.admin? : User.current.allowed_to?(:manage_engineering_report_templates, tpl.project) %>
+          <% preview_url = scope_project ? preview_project_engineering_report_template_path(scope_project, tpl) : preview_engineering_report_template_path(tpl) %>
+          <% export_url = scope_project ? export_json_project_engineering_report_template_path(scope_project, tpl) : export_json_engineering_report_template_path(tpl) %>
+          <% edit_url = scope_project ? edit_project_engineering_report_template_path(scope_project, tpl) : edit_engineering_report_template_path(tpl) %>
+          <% destroy_url = scope_project ? project_engineering_report_template_path(scope_project, tpl) : engineering_report_template_path(tpl) %>
+          <tr class="<%= cycle('odd', 'even') %>">
+            <td class="name">
+              <strong><%= h(tpl.name) %></strong>
+              <% if tpl.is_default %><span class="badge" style="background:#1b365d;color:#fff;padding:1px 6px;border-radius:10px;font-size:10px;margin-left:4px;">默认</span><% end %>
+              <% if tpl.description.present? %><div style="font-size:11px;color:#64748b;"><%= h(tpl.description) %></div><% end %>
+            </td>
+            <td><%= l(tpl.kind_label_key) %></td>
+            <td><%= l(tpl.scope_label_key) %></td>
+            <td><%= l("label_engineering_report_orientation_#{tpl.orientation}") %></td>
+            <td><%= tpl.project_id.nil? ? '全局' : h(tpl.project&.name || "##{tpl.project_id}") %></td>
+            <td><%= h(tpl.author&.name || '-') %></td>
+            <td class="buttons">
+              <%= link_to l(:label_preview), preview_url, target: '_blank', class: 'icon icon-preview' %>
+              <%= link_to l(:button_export), export_url, class: 'icon icon-download' %>
+              <% if can_edit %>
+                <%= link_to l(:button_edit), edit_url, class: 'icon icon-edit' %>
+                <%= delete_link destroy_url %>
+              <% end %>
+            </td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  <% end %>
+<% end %>

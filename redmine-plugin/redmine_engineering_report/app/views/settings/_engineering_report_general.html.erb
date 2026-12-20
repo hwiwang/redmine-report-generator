@@ -1,0 +1,34 @@
+<p>
+  <label for="settings_engine_url">报告引擎地址 (Sidecar URL)</label>
+  <%= text_field_tag 'settings[engine_url]', @settings['engine_url'], size: 55, placeholder: 'http://127.0.0.1:3100' %>
+  <em class="info">运行 Report Engine 容器或本机服务的内部访问地址（如 http://report-engine:3100 或 http://127.0.0.1:3100）。</em>
+</p>
+
+<p>
+  <label for="settings_public_redmine_url">Redmine 回连地址（可选）</label>
+  <%= text_field_tag 'settings[public_redmine_url]', @settings['public_redmine_url'], size: 55, placeholder: 'https://redmine.example.com/project' %>
+  <em class="info">留空则使用用户当前访问 Redmine 的域名；若报告引擎运行在 Docker 容器内，建议填写引擎可访问到的 Redmine 基准地址（如含子路径 /project）。</em>
+</p>
+
+<p>
+  <label for="settings_plugin_shared_secret">插件共享密钥（推荐配置）</label>
+  <%= password_field_tag 'settings[plugin_shared_secret]', @settings['plugin_shared_secret'], size: 55, autocomplete: 'off', placeholder: '与报告引擎 PLUGIN_SHARED_SECRET 一致' %>
+  <em class="info">请确保报告引擎开启 <code>ALLOW_HEADER_AUTH=true</code> 并配置相同 <code>PLUGIN_SHARED_SECRET</code>。配置后引擎将信任 Redmine 原生「角色和权限」（导出工程报告），数据可见性仍严格受当前用户自己的 API Key 隔离。</em>
+</p>
+
+<p>
+  <label for="settings_default_profile">默认报告方案</label>
+  <%= select_tag 'settings[default_profile]', options_for_select([
+    ['通用全字段工程报告 (general)', 'general'],
+    ['Punch List 工程尾项报告 (punch-list)', 'punch-list'],
+    ['HSE Finding 安全隐患整改报告 (hse-finding)', 'hse-finding']
+  ], @settings['default_profile'] || 'general') %>
+</p>
+
+<p>
+  <label for="settings_default_excel_template">默认 Excel 模板</label>
+  <%= select_tag 'settings[default_excel_template]', options_for_select([
+    ['“三查四定”问题汇总表 (17列)', 'sancha-siding'],
+    ['默认双 Sheet 台账', 'default']
+  ], @settings['default_excel_template'] || 'sancha-siding') %>
+</p>

@@ -1,0 +1,99 @@
+<%
+  project_slug = @project&.identifier
+  project_name = @project&.name || Setting.app_title
+  is_saved_unmodified = @query && @query.persisted? && params[:set_filter].blank?
+  active_query_id = is_saved_unmodified ? @query.id : nil
+
+  raw_query_params = []
+  if @query
+    sort_str = params[:sort].presence
+    if sort_str.blank? && @query.respond_to?(:sort_criteria) && @query.sort_criteria.present?
+      criteria = @query.sort_criteria.respond_to?(:to_a) ? @query.sort_criteria.to_a : []
+      sort_str = criteria.map { |col, dir| "#{col}:#{dir}" }.join(',') if criteria.any?
+    end
+    raw_query_params << ['sort', sort_str] if sort_str.present?
+
+    unless is_saved_unmodified
+      raw_query_params << ['set_filter', '1']
+      (@query.filters || {}).each do |field, config|
+        next unless config.is_a?(Hash)
+        raw_query_params << ['f[]', field.to_s]
+        raw_query_params << ["op[#{field}]", config[:operator].to_s] if config[:operator].present?
+        Array(config[:values]).each do |val|
+          raw_query_params << ["v[#{field}][]", val.to_s]
+        end
+      end
+    end
+  end
+%>
+<script>
+(function() {
+  function openEngReportModal(payload) {
+    var csrf = document.querySelector('meta[name="csrf-token"]');
+    var headers = { 'Content-Type': 'application/json', 'Accept': 'text/javascript' };
+    if (csrf) headers['X-CSRF-Token'] = csrf.getAttribute('content');
+
+    fetch('<%= engineering_report_modal_path(format: :js) %>', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: headers,
+      body: JSON.stringify(payload)
+    })
+    .then(function(r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.text();
+    })
+    .then(function(js) {
+      var fn = new Function(js);
+      fn();
+    })
+    .catch(function(err) {
+      alert('打开导出弹窗失败: ' + err.message);
+    });
+  }
+
+  window.RedmineEngReportOpenModal = openEngReportModal;
+
+  function mountListButton() {
+    if (document.getElementById('rer-open-list-modal-btn')) return;
+    var ctx = document.querySelector('#content > .contextual');
+    if (!ctx) return;
+
+    var btn = document.createElement('a');
+    btn.id = 'rer-open-list-modal-btn';
+    btn.href = '#';
+    btn.className = 'icon icon-report';
+    btn.textContent = '<%= j l(:label_engineering_report_export) %>';
+    btn.addEventListener('click', function(e) {
+      e.preventDefault();
+      var checkedIds = [];
+      document.querySelectorAll('table.list.issues input[name="ids[]"]:checked').forEach(function(cb) {
+        var id = parseInt(cb.value, 10);
+        if (id > 0) checkedIds.push(id);
+      });
+      openEngReportModal({
+        project_id: <%= project_slug.to_json.html_safe %>,
+        project_name: <%= project_name.to_json.html_safe %>,
+        query_id: <%= active_query_id.to_json.html_safe %>,
+        raw_query_params: <%= raw_query_params.to_json.html_safe %>,
+        issue_ids: checkedIds,
+        single_issue: '0'
+      });
+    });
+
+    var drdn = ctx.querySelector('div.drdn-items');
+    if (drdn) {
+      drdn.appendChild(btn);
+    } else {
+      ctx.appendChild(document.createTextNode(' '));
+      ctx.appendChild(btn);
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', mountListButton);
+  } else {
+    mountListButton();
+  }
+})();
+</script>
