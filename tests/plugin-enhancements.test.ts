@@ -724,4 +724,16 @@ describe('Plugin Enhancements: Trusted Secret Auth, Raw Query Pass-Through, Sing
       }
     }
   });
+
+  it('uses non-interpolating Ruby heredocs for HTML/CSS starter templates', async () => {
+    const modelPath = path.resolve(
+      process.cwd(),
+      'redmine-plugin/redmine_engineering_report/app/models/engineering_report_template.rb'
+    );
+    const rubySrc = await fs.readFile(modelPath, 'utf8');
+    expect(rubySrc).toContain("content: <<~'HTML',");
+    expect(rubySrc).toContain("css: <<~'CSS'");
+    expect(rubySrc).not.toMatch(/<<~HTML\b/);
+    expect(rubySrc).not.toMatch(/<<~CSS\b/);
+  });
 });

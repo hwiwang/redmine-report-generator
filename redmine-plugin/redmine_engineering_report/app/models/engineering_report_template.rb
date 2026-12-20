@@ -147,7 +147,7 @@ class EngineeringReportTemplate < ActiveRecord::Base
   def self.starter_templates
     {
       KIND_HTML_HANDLEBARS => {
-        content: <<~HTML,
+        content: <<~'HTML',
           <div class="custom-report">
             <h1 class="cr-title">{{titleZh}}</h1>
             <p class="cr-meta">项目：{{projectTitle}} | 日期：{{generatedDate}} | 编制：{{preparedBy}}</p>
@@ -187,7 +187,7 @@ class EngineeringReportTemplate < ActiveRecord::Base
             {{/if}}
           </div>
         HTML
-        css: <<~CSS
+        css: <<~'CSS'
           .custom-report { font-family: "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; color: #0f172a; }
           .cr-title { font-size: 20px; color: #1b365d; border-bottom: 2px solid #1b365d; padding-bottom: 6px; margin: 0 0 8px; }
           .cr-meta { font-size: 11px; color: #475569; margin-bottom: 12px; }
