@@ -56,7 +56,7 @@ class EngineeringReportController < ApplicationController
 
     secret = params[:plugin_shared_secret].to_s.strip
     secret = plugin_setting('plugin_shared_secret', '') if secret.blank?
-    redmine_url = resolve_redmine_url(params[:public_redmine_url])
+    redmine_url = resolve_redmine_url(params[:public_redmine_url], use_override: params.key?(:public_redmine_url))
 
     # Step 1: Reachability & health check
     begin
@@ -102,13 +102,13 @@ class EngineeringReportController < ApplicationController
         }
       elsif prof_res.code.to_i == 403
         err_body = (JSON.parse(prof_res.body)['error'] rescue nil)
-        render json: { ok: false, error: "授权码或权限校验失败 (HTTP 403): #{err_body.presence || '请检查插件授权码与报告引擎 PLUGIN_SHARED_SECRET 是否一致。'}" }
+        render json: { ok: false, error: "授权码或权限校验失败 (HTTP 403，回连地址：#{redmine_url}): #{err_body.presence || '请检查插件授权码与报告引擎 PLUGIN_SHARED_SECRET 是否一致。'}" }
       else
         err_body = (JSON.parse(prof_res.body)['error'] rescue prof_res.body.to_s[0, 200])
-        render json: { ok: false, error: "引擎回连 Redmine 失败 (HTTP #{prof_res.code}): #{err_body}" }
+        render json: { ok: false, error: "引擎回连 Redmine 失败 (HTTP #{prof_res.code}，回连地址：#{redmine_url}): #{err_body}" }
       end
     rescue => e
-      render json: { ok: false, error: "校验授权码或回连 Redmine 异常: #{e.message}" }
+      render json: { ok: false, error: "校验授权码或回连 Redmine 异常（回连地址：#{redmine_url}）: #{e.message}" }
     end
   end
 
@@ -235,14 +235,14 @@ class EngineeringReportController < ApplicationController
     settings[key].presence || fallback
   end
 
-  def resolve_redmine_url(override = nil)
-    explicit = override.to_s.strip.presence || plugin_setting('public_redmine_url', '').presence
+  def resolve_redmine_url(override = nil, use_override: false)
+    explicit = use_override ? override.to_s.strip.presence : plugin_setting('public_redmine_url', '').presence
     return explicit.sub(%r{/+$}, '') if explicit
 
-    if Setting.host_name.present?
-      "#{Setting.protocol}://#{Setting.host_name}".sub(%r{/+$}, '')
-    else
+    if request.base_url.present?
       "#{request.base_url}#{Redmine::Utils.relative_url_root}".sub(%r{/+$}, '')
+    else
+      "#{Setting.protocol}://#{Setting.host_name}".sub(%r{/+$}, '')
     end
   end
 

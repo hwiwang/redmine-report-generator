@@ -112,7 +112,7 @@ class EngineeringReportTemplatesController < ApplicationController
 
     engine_url = plugin_setting('engine_url', 'http://127.0.0.1:3100').sub(%r{/+$}, '')
     redmine_url = plugin_setting('public_redmine_url', '').presence ||
-                  (Setting.host_name.present? ? "#{Setting.protocol}://#{Setting.host_name}" : "#{request.base_url}#{Redmine::Utils.relative_url_root}")
+                  (request.base_url.present? ? "#{request.base_url}#{Redmine::Utils.relative_url_root}" : "#{Setting.protocol}://#{Setting.host_name}")
     redmine_url = redmine_url.sub(%r{/+$}, '')
     headers = {
       'X-Redmine-URL' => redmine_url,
