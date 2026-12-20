@@ -148,7 +148,8 @@ server {
 | | `CORS_ALLOWED_ORIGINS` | *(空)* | 跨源白名单；留空表示仅允许同源访问。 |
 | | `SESSION_TTL_HOURS` / `MAX_SESSIONS` | `8` / `1000` | 服务端内存会话空闲超时时间（小时）与最大活跃会话上限（超限自动 LRU 淘汰）。 |
 | | `FORCE_SECURE_COOKIE` | `false` (`docker-compose` 默认 `true`) | 强制在 `rrs_session` Cookie 上添加 `Secure` 属性（HTTPS 反代下建议开启）。 |
-| | `ALLOW_HEADER_AUTH` / `PLUGIN_SHARED_SECRET` | `true` (`docker-compose` 默认 `false`) / *(空)* | 控制是否允许 `X-Redmine-*` Header 透传鉴权；内网联动 Redmine 插件时开启并配置共享密钥（校验 `X-Plugin-Secret`）。 |
+| | `ALLOW_HEADER_AUTH` / `PLUGIN_SHARED_SECRET` | `true` (`docker-compose` 默认 `false`) / *(空)* | 控制是否允许 `X-Redmine-*` Header 透传鉴权；**可与公网 Web/PWA 并存**，联动插件时设为 `true` 并配置强随机共享密钥（校验 `X-Plugin-Secret`，失败受限流保护）。 |
+| | `PLUGIN_ALLOWED_IPS` / `TRUST_PROXY_HOPS` | *(空)* / `1` | 可选：仅限制插件 Header 通道允许的来源 IP/CIDR（不影响公网 PWA 浏览器用户），`TRUST_PROXY_HOPS` 控制反代跳数。 |
 | | `PLUGIN_TRUST_REDMINE_PERMISSIONS` | `true` | 当 `PLUGIN_SHARED_SECRET` 校验通过时，信任 Redmine 插件原生角色权限检查（数据仍由调用用户自己的 API Key 隔离）；未配置共享密钥时仍执行 `Manager` 校验。 |
 | | `AUTH_RATE_LIMIT_MAX` / `AUTH_RATE_LIMIT_WINDOW_MS` | `20` / `60000` | 单 IP 登录与连接测试接口的滑动窗口限流（`0` 表示禁用）。 |
 | **缓存与网络** | `REDMINE_FETCH_TIMEOUT_MS` / `DOWNLOAD_TIMEOUT_MS` | `20000` / `60000` | Redmine JSON 接口与二进制附件下载超时（毫秒）。 |

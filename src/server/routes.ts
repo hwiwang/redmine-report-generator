@@ -5,7 +5,7 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { listExcelTemplates } from '../config/excel-templates.js';
 import { loadReportProfiles } from '../config/profiles.js';
-import { assertSafeResolvedHost, safeEqualString } from '../config/security.js';
+import { assertSafeResolvedHost, isPluginClientIpAllowed, safeEqualString } from '../config/security.js';
 import { getPdfBrowserStats, renderReportHtml } from '../generators/pdf.js';
 import { FormatFailure, GeneratedFileEntry, runReportPipeline } from '../generators/pipeline.js';
 import {
@@ -444,7 +444,7 @@ export function createApiRouter(config: ServerConfig): Router {
     return sessionStore.get(cookies[SESSION_COOKIE_NAME]);
   }
 
-  async function resolveAuthorizedContext(req: Request): Promise<AuthorizedContext> {
+  async function resolveAuthorizedContext(req: Request, res?: Response): Promise<AuthorizedContext> {
     const session = getSessionFromCookie(req);
     if (session) {
       return {
@@ -470,11 +470,19 @@ export function createApiRouter(config: ServerConfig): Router {
         throw new HttpError(403, '服务器已禁用 Header 透传鉴权（ALLOW_HEADER_AUTH=false），请通过 Web 登录会话访问。');
       }
 
+      const clientIp = req.ip || req.socket?.remoteAddress || '';
+      if (!isPluginClientIpAllowed(clientIp)) {
+        throw new HttpError(403, '当前来源 IP 不在插件允许白名单内 (PLUGIN_ALLOWED_IPS)。');
+      }
+
       const expectedPluginSecret = process.env.PLUGIN_SHARED_SECRET?.trim();
       let hasVerifiedPluginSecret = false;
       if (expectedPluginSecret) {
         const providedSecret = req.header('X-Plugin-Secret')?.trim() || '';
         if (!providedSecret || !safeEqualString(providedSecret, expectedPluginSecret)) {
+          if (res) {
+            checkAuthRateLimit(req, res);
+          }
           throw new HttpError(403, '插件共享密钥校验失败（X-Plugin-Secret 无效）。');
         }
         hasVerifiedPluginSecret = true;
@@ -528,7 +536,7 @@ export function createApiRouter(config: ServerConfig): Router {
 
   router.get('/system/stats', async (req: Request, res: Response, next) => {
     try {
-      await resolveAuthorizedContext(req);
+      await resolveAuthorizedContext(req, res);
       res.setHeader('Cache-Control', 'no-store');
       res.json({
         jobs: jobQueue.getStats(),
@@ -636,7 +644,7 @@ export function createApiRouter(config: ServerConfig): Router {
   // === Read-only Built-in Profiles & Templates (Authenticated) ===
   router.get('/profiles', async (req: Request, res: Response, next) => {
     try {
-      await resolveAuthorizedContext(req);
+      await resolveAuthorizedContext(req, res);
       const profiles = await loadReportProfiles();
       res.json({ profiles });
     } catch (err) {
@@ -646,7 +654,7 @@ export function createApiRouter(config: ServerConfig): Router {
 
   router.get('/excel-templates', async (req: Request, res: Response, next) => {
     try {
-      await resolveAuthorizedContext(req);
+      await resolveAuthorizedContext(req, res);
       const templates = await listExcelTemplates();
       res.json({ templates });
     } catch (err) {
@@ -657,7 +665,7 @@ export function createApiRouter(config: ServerConfig): Router {
   // === Metadata & Media ===
   router.get('/metadata', async (req: Request, res: Response, next) => {
     try {
-      const ctx = await resolveAuthorizedContext(req);
+      const ctx = await resolveAuthorizedContext(req, res);
       const client = new RedmineClient(ctx.redmineUrl, ctx.auth);
       const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
       const metadata = await getSessionMetadata(ctx, client, forceRefresh);
@@ -691,7 +699,7 @@ export function createApiRouter(config: ServerConfig): Router {
 
   router.get('/media/:attachmentId', async (req: Request, res: Response, next) => {
     try {
-      const ctx = await resolveAuthorizedContext(req);
+      const ctx = await resolveAuthorizedContext(req, res);
       const attachmentId = Number(req.params.attachmentId);
       if (!Number.isInteger(attachmentId) || attachmentId <= 0) {
         res.status(400).json({ error: 'Invalid attachmentId' });
@@ -721,7 +729,7 @@ export function createApiRouter(config: ServerConfig): Router {
   // === Preview ===
   router.post('/preview/issues', async (req: Request, res: Response, next) => {
     try {
-      const ctx = await resolveAuthorizedContext(req);
+      const ctx = await resolveAuthorizedContext(req, res);
       const filter = filterSchema.parse(req.body?.filter ?? {}) as ReportFilter;
       const rawPage = Number(req.body?.page ?? 1);
       const page = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
@@ -811,7 +819,7 @@ export function createApiRouter(config: ServerConfig): Router {
 
   router.post('/preview/html', async (req: Request, res: Response, next) => {
     try {
-      const ctx = await resolveAuthorizedContext(req);
+      const ctx = await resolveAuthorizedContext(req, res);
       const parsed = generateRequestSchema.parse(req.body);
       const rawPreviewLimit = req.body?.previewLimit;
       const showAll = rawPreviewLimit === 'all';
@@ -909,7 +917,7 @@ export function createApiRouter(config: ServerConfig): Router {
   // === Report Generation ===
   router.post('/reports/generate', async (req: Request, res: Response, next) => {
     try {
-      const ctx = await resolveAuthorizedContext(req);
+      const ctx = await resolveAuthorizedContext(req, res);
       const parsed = generateRequestSchema.parse(req.body);
 
       if (

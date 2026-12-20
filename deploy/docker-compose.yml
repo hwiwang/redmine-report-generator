@@ -26,9 +26,12 @@ services:
       - MAX_SESSIONS=${MAX_SESSIONS:-1000}
       # 部署在 HTTPS 反向代理后时保持 true，确保会话 Cookie 带 Secure 属性
       - FORCE_SECURE_COOKIE=${FORCE_SECURE_COOKIE:-true}
-      # 公网部署默认关闭 Header 透传鉴权（仅内网 Redmine 插件联动时设为 true 并配置 PLUGIN_SHARED_SECRET）
+      # Express trust proxy 跳数（单层 Nginx/Cloudflared 保持 1，双层 CDN+Nginx 设为 2）
+      - TRUST_PROXY_HOPS=${TRUST_PROXY_HOPS:-1}
+      # 可与公网 PWA 并存：启用 Redmine 插件联动时设为 true，配置强随机 PLUGIN_SHARED_SECRET，并可选用 PLUGIN_ALLOWED_IPS 限制来源 IP/CIDR
       - ALLOW_HEADER_AUTH=${ALLOW_HEADER_AUTH:-false}
       - PLUGIN_SHARED_SECRET=${PLUGIN_SHARED_SECRET:-}
+      - PLUGIN_ALLOWED_IPS=${PLUGIN_ALLOWED_IPS:-}
       # 当 PLUGIN_SHARED_SECRET 校验通过时，信任 Redmine 插件原生角色权限检查（数据仍由用户 API Key 隔离）
       - PLUGIN_TRUST_REDMINE_PERMISSIONS=${PLUGIN_TRUST_REDMINE_PERMISSIONS:-true}
       # 登录与测试接口限流（单 IP 每窗口最大次数 / 窗口毫秒，0 表示禁用）

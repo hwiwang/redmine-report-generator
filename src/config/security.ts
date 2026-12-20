@@ -188,3 +188,60 @@ export function parseCorsAllowedOrigins(raw = process.env.CORS_ALLOWED_ORIGINS):
     .map((s) => s.trim())
     .filter(Boolean);
 }
+
+export function normalizeClientIp(rawIp?: string): string {
+  const trimmed = (rawIp || '').trim().replace(/^\[|\]$/g, '');
+  if (!trimmed) return '';
+  if (trimmed.toLowerCase().startsWith('::ffff:')) {
+    const v4 = trimmed.slice(7);
+    if (net.isIP(v4) === 4) {
+      return v4;
+    }
+  }
+  return trimmed;
+}
+
+export function isPluginClientIpAllowed(
+  rawIp: string | undefined,
+  rawAllowList = process.env.PLUGIN_ALLOWED_IPS
+): boolean {
+  const rules = (rawAllowList || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (rules.length === 0 || rules.includes('*')) {
+    return true;
+  }
+
+  const clientIp = normalizeClientIp(rawIp);
+  const clientFamilyNum = net.isIP(clientIp);
+  if (!clientIp || clientFamilyNum === 0) {
+    return false;
+  }
+
+  const blockList = new net.BlockList();
+  for (const rule of rules) {
+    const slashIdx = rule.indexOf('/');
+    if (slashIdx >= 0) {
+      const addrPart = normalizeClientIp(rule.slice(0, slashIdx));
+      const prefixStr = rule.slice(slashIdx + 1).trim();
+      const prefix = Number(prefixStr);
+      const famNum = net.isIP(addrPart);
+      if (famNum === 4 && Number.isInteger(prefix) && prefix >= 0 && prefix <= 32) {
+        blockList.addSubnet(addrPart, prefix, 'ipv4');
+      } else if (famNum === 6 && Number.isInteger(prefix) && prefix >= 0 && prefix <= 128) {
+        blockList.addSubnet(addrPart, prefix, 'ipv6');
+      }
+    } else {
+      const addr = normalizeClientIp(rule);
+      const famNum = net.isIP(addr);
+      if (famNum === 4) {
+        blockList.addAddress(addr, 'ipv4');
+      } else if (famNum === 6) {
+        blockList.addAddress(addr, 'ipv6');
+      }
+    }
+  }
+
+  return blockList.check(clientIp, clientFamilyNum === 6 ? 'ipv6' : 'ipv4');
+}

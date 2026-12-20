@@ -8,6 +8,7 @@ import JSZip from 'jszip';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ExcelTemplateLayout } from '../src/config/excel-templates.js';
+import { isPluginClientIpAllowed, normalizeClientIp } from '../src/config/security.js';
 import { generateExcelReport } from '../src/generators/excel.js';
 import { renderReportHtml } from '../src/generators/pdf.js';
 import { runReportPipeline } from '../src/generators/pipeline.js';
@@ -112,6 +113,8 @@ describe('Plugin Enhancements: Trusted Secret Auth, Raw Query Pass-Through, Sing
     ALLOW_HEADER_AUTH: process.env.ALLOW_HEADER_AUTH,
     PLUGIN_SHARED_SECRET: process.env.PLUGIN_SHARED_SECRET,
     PLUGIN_TRUST_REDMINE_PERMISSIONS: process.env.PLUGIN_TRUST_REDMINE_PERMISSIONS,
+    PLUGIN_ALLOWED_IPS: process.env.PLUGIN_ALLOWED_IPS,
+    AUTH_RATE_LIMIT_MAX: process.env.AUTH_RATE_LIMIT_MAX,
     ALLOWED_REDMINE_HOSTS: process.env.ALLOWED_REDMINE_HOSTS,
     BLOCK_PRIVATE_NETWORKS: process.env.BLOCK_PRIVATE_NETWORKS,
   };
@@ -267,6 +270,8 @@ describe('Plugin Enhancements: Trusted Secret Auth, Raw Query Pass-Through, Sing
     process.env.ALLOW_HEADER_AUTH = 'true';
     process.env.PLUGIN_SHARED_SECRET = 'super-plugin-secret-123';
     process.env.PLUGIN_TRUST_REDMINE_PERMISSIONS = 'true';
+    delete process.env.PLUGIN_ALLOWED_IPS;
+    delete process.env.AUTH_RATE_LIMIT_MAX;
     requestedIssuePaths.length = 0;
     requestedJournalIds.length = 0;
   });
@@ -277,6 +282,8 @@ describe('Plugin Enhancements: Trusted Secret Auth, Raw Query Pass-Through, Sing
     process.env.ALLOW_HEADER_AUTH = savedEnv.ALLOW_HEADER_AUTH;
     process.env.PLUGIN_SHARED_SECRET = savedEnv.PLUGIN_SHARED_SECRET;
     process.env.PLUGIN_TRUST_REDMINE_PERMISSIONS = savedEnv.PLUGIN_TRUST_REDMINE_PERMISSIONS;
+    process.env.PLUGIN_ALLOWED_IPS = savedEnv.PLUGIN_ALLOWED_IPS;
+    process.env.AUTH_RATE_LIMIT_MAX = savedEnv.AUTH_RATE_LIMIT_MAX;
     process.env.ALLOWED_REDMINE_HOSTS = savedEnv.ALLOWED_REDMINE_HOSTS;
     process.env.BLOCK_PRIVATE_NETWORKS = savedEnv.BLOCK_PRIVATE_NETWORKS;
     if (tmpDir) {
@@ -610,5 +617,111 @@ describe('Plugin Enhancements: Trusted Secret Auth, Raw Query Pass-Through, Sing
     const fullHtml = await renderReportHtml(fullDocDataset);
     expect(fullHtml).toContain('<style>body { color: #222; }</style></head>');
     expect(fullHtml).toContain('<p>201</p>');
+  });
+
+  it('matches PLUGIN_ALLOWED_IPS rules for IPv4, IPv4-mapped IPv6, CIDR, and IPv6', () => {
+    expect(normalizeClientIp('::ffff:203.0.113.10')).toBe('203.0.113.10');
+    expect(normalizeClientIp('[2001:db8::1]')).toBe('2001:db8::1');
+
+    expect(isPluginClientIpAllowed('203.0.113.99', '')).toBe(true);
+    expect(isPluginClientIpAllowed('203.0.113.99', '*')).toBe(true);
+    expect(isPluginClientIpAllowed('203.0.113.10', '203.0.113.10')).toBe(true);
+    expect(isPluginClientIpAllowed('::ffff:203.0.113.10', '203.0.113.10')).toBe(true);
+    expect(isPluginClientIpAllowed('203.0.113.42', '203.0.113.0/24')).toBe(true);
+    expect(isPluginClientIpAllowed('::ffff:203.0.113.42', '203.0.113.0/24')).toBe(true);
+    expect(isPluginClientIpAllowed('198.51.100.5', '203.0.113.0/24')).toBe(false);
+    expect(isPluginClientIpAllowed('2001:db8::123', '2001:db8::/32')).toBe(true);
+    expect(isPluginClientIpAllowed('2001:db9::1', '2001:db8::/32')).toBe(false);
+    expect(isPluginClientIpAllowed('not-an-ip', '203.0.113.0/24')).toBe(false);
+  });
+
+  it('restricts only plugin header auth via PLUGIN_ALLOWED_IPS while keeping public PWA login open', async () => {
+    process.env.PLUGIN_ALLOWED_IPS = '203.0.113.10';
+
+    const blockedPluginRes = await fetch(`${appBaseUrl}/api/profiles`, {
+      headers: {
+        'X-Redmine-URL': mockRedmineUrl,
+        'X-Redmine-API-Key': 'reporter-key',
+        'X-Plugin-Secret': 'super-plugin-secret-123',
+      },
+    });
+    expect(blockedPluginRes.status).toBe(403);
+
+    // Public Web/PWA login from 127.0.0.1 remains unaffected for authorized admin/Manager
+    const pwaLoginRes = await fetch(`${appBaseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: mockRedmineUrl, authType: 'apiKey', apiKey: 'admin-key' }),
+    });
+    expect(pwaLoginRes.status).toBe(200);
+
+    // Allowing 127.0.0.1 permits plugin header auth cleanly
+    process.env.PLUGIN_ALLOWED_IPS = '127.0.0.1,203.0.113.10';
+    const allowedPluginRes = await fetch(`${appBaseUrl}/api/profiles`, {
+      headers: {
+        'X-Redmine-URL': mockRedmineUrl,
+        'X-Redmine-API-Key': 'reporter-key',
+        'X-Plugin-Secret': 'super-plugin-secret-123',
+      },
+    });
+    expect(allowedPluginRes.status).toBe(200);
+  });
+
+  it('rate-limits repeated invalid X-Plugin-Secret attempts without throttling valid plugin calls', async () => {
+    process.env.AUTH_RATE_LIMIT_MAX = '2';
+    const rlApp = createApp();
+    let rlServer: http.Server | undefined;
+    try {
+      await new Promise<void>((resolve) => {
+        rlServer = rlApp.listen(0, '127.0.0.1', () => resolve());
+      });
+      const rlPort = (rlServer!.address() as AddressInfo).port;
+      const rlBase = `http://127.0.0.1:${rlPort}`;
+
+      // Valid calls do not consume rate-limit budget
+      for (let i = 0; i < 4; i++) {
+        const okRes = await fetch(`${rlBase}/api/profiles`, {
+          headers: {
+            'X-Redmine-URL': mockRedmineUrl,
+            'X-Redmine-API-Key': 'reporter-key',
+            'X-Plugin-Secret': 'super-plugin-secret-123',
+          },
+        });
+        expect(okRes.status).toBe(200);
+      }
+
+      // First 2 wrong secrets return 403; 3rd returns 429 with Retry-After
+      const bad1 = await fetch(`${rlBase}/api/profiles`, {
+        headers: {
+          'X-Redmine-URL': mockRedmineUrl,
+          'X-Redmine-API-Key': 'reporter-key',
+          'X-Plugin-Secret': 'guess-1',
+        },
+      });
+      expect(bad1.status).toBe(403);
+
+      const bad2 = await fetch(`${rlBase}/api/profiles`, {
+        headers: {
+          'X-Redmine-URL': mockRedmineUrl,
+          'X-Redmine-API-Key': 'reporter-key',
+          'X-Plugin-Secret': 'guess-2',
+        },
+      });
+      expect(bad2.status).toBe(403);
+
+      const bad3 = await fetch(`${rlBase}/api/profiles`, {
+        headers: {
+          'X-Redmine-URL': mockRedmineUrl,
+          'X-Redmine-API-Key': 'reporter-key',
+          'X-Plugin-Secret': 'guess-3',
+        },
+      });
+      expect(bad3.status).toBe(429);
+      expect(bad3.headers.get('retry-after')).toBeTruthy();
+    } finally {
+      if (rlServer) {
+        await new Promise<void>((resolve) => rlServer!.close(() => resolve()));
+      }
+    }
   });
 });
