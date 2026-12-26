@@ -548,13 +548,19 @@ describe('Dual Auth, Cross-Site Manager RBAC, SSRF Guard, Session Isolation & PW
     expect(Array.isArray(ownJobData.warnings)).toBe(true);
     expect(ownJobData.warnings.length).toBe(0);
 
-    // Public JS/CSS static assets carry no-cache headers so CDN/browser do not serve stale bundles
-    const appJsRes = await fetch(`${appBaseUrl}/app.js`);
-    expect(appJsRes.status).toBe(200);
-    expect(appJsRes.headers.get('cache-control')).toContain('no-cache');
-    const stylesCssRes = await fetch(`${appBaseUrl}/styles.css`);
-    expect(stylesCssRes.status).toBe(200);
-    expect(stylesCssRes.headers.get('cache-control')).toContain('no-cache');
+    // Built SPA entry & PWA service worker carry no-cache headers; hashed Vite bundles carry immutable cache headers
+    const indexRes = await fetch(`${appBaseUrl}/`);
+    expect(indexRes.status).toBe(200);
+    expect(indexRes.headers.get('cache-control')).toContain('no-cache');
+    const indexHtml = await indexRes.text();
+    const assetMatch = indexHtml.match(/\/assets\/[^"']+\.(?:js|css)/);
+    expect(assetMatch).toBeTruthy();
+    const assetRes = await fetch(`${appBaseUrl}${assetMatch![0]}`);
+    expect(assetRes.status).toBe(200);
+    expect(assetRes.headers.get('cache-control')).toContain('immutable');
+    const swRes = await fetch(`${appBaseUrl}/sw.js`);
+    expect(swRes.status).toBe(200);
+    expect(swRes.headers.get('cache-control')).toContain('no-cache');
 
     // 5. System admin gets all projects without explicit memberships
     const loginAdmin = await fetch(`${appBaseUrl}/api/auth/login`, {

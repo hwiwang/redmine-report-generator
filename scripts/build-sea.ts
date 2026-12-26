@@ -78,8 +78,14 @@ async function main(): Promise<void> {
   });
 
   console.log('[2/4] Collecting UI, templates, config & sharp Win32 binaries as SEA assets...');
+  const webDistDir = path.join(ROOT, 'dist', 'public');
+  try {
+    await fs.access(path.join(webDistDir, 'index.html'));
+  } catch {
+    throw new Error(`Built Web UI not found at ${webDistDir}. Run "npm run build:web" before building SEA.`);
+  }
   const assets: Record<string, string> = {};
-  await collectFiles(path.join(ROOT, 'public'), 'public', assets);
+  await collectFiles(webDistDir, 'public', assets);
   await collectFiles(path.join(ROOT, 'templates'), 'templates', assets);
   await collectFiles(path.join(ROOT, 'config'), 'config', assets);
 

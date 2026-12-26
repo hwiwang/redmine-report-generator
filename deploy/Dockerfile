@@ -18,13 +18,14 @@ RUN npm ci
 
 COPY tsconfig.json ./
 COPY src ./src
-COPY public ./public
+COPY web ./web
 COPY templates ./templates
 COPY config ./config
 COPY scripts ./scripts
 COPY deploy/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
-RUN npm run init-templates \
+RUN npm run build:web \
+  && npm run init-templates \
   && cp -a /app/templates /app/templates-default \
   && sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh \
   && chmod +x /usr/local/bin/docker-entrypoint.sh \

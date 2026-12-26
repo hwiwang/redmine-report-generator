@@ -1,18 +1,7 @@
-const CACHE_NAME = 'rrs-shell-v4';
+const CACHE_NAME = 'rrs-shell-v5';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
-  '/styles.css',
-  '/app.js',
-  '/designer.js',
-  '/js/state.js',
-  '/js/api.js',
-  '/js/storage.js',
-  '/js/metadata.js',
-  '/js/preview.js',
-  '/js/presets.js',
-  '/js/export.js',
-  '/js/auth.js',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
@@ -50,6 +39,24 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Immutable Vite hashed assets: cache-first
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.match(req).then((cached) => {
+        if (cached) return cached;
+        return fetch(req).then((res) => {
+          if (res && res.ok) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
+          }
+          return res;
+        });
+      })
+    );
+    return;
+  }
+
+  // HTML & PWA manifest/icons: network-first with cache fallback
   event.respondWith(
     fetch(req)
       .then((res) => {

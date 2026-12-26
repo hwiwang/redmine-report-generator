@@ -6,13 +6,14 @@ on:
       - main
     paths:
       - 'src/**'
-      - 'public/**'
+      - 'web/**'
       - 'templates/**'
       - 'config/**'
       - 'scripts/**'
       - 'package.json'
       - 'package-lock.json'
       - 'tsconfig.json'
+      - 'vitest.config.ts'
       - 'deploy/Dockerfile'
       - 'deploy/docker-entrypoint.sh'
       - '.dockerignore'

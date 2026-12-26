@@ -22,11 +22,18 @@ const STATIC_MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
 };
+
+const BINARY_STATIC_EXTS = new Set(['.png', '.ico', '.webp', '.woff2']);
 
 export function createApp() {
   const app = express();
@@ -52,13 +59,16 @@ export function createApp() {
   }
   app.use(express.json({ limit: '4mb' }));
 
-  const noCacheExtensions = /\.(html|js|css|webmanifest)$/i;
-  const publicDir = path.resolve(process.cwd(), 'public');
-  if (!isSeaRuntime() && existsSync(publicDir)) {
+  const noCacheExtensions = /\.(html|webmanifest)$/i;
+  const distPublicDir = path.resolve(process.cwd(), 'dist', 'public');
+  if (!isSeaRuntime() && existsSync(distPublicDir)) {
     app.use(
-      express.static(publicDir, {
+      express.static(distPublicDir, {
         setHeaders: (res, filePath) => {
-          if (noCacheExtensions.test(filePath)) {
+          const normalized = filePath.replace(/\\/g, '/');
+          if (normalized.includes('/assets/')) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (noCacheExtensions.test(normalized) || normalized.endsWith('/sw.js')) {
             res.setHeader('Cache-Control', 'no-cache, must-revalidate');
           }
         },
@@ -80,10 +90,12 @@ export function createApp() {
         }
         const ext = path.extname(normalized).toLowerCase();
         const mime = STATIC_MIME[ext] || 'application/octet-stream';
-        if (noCacheExtensions.test(normalized)) {
+        if (normalized.startsWith('assets/')) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else if (noCacheExtensions.test(normalized) || normalized === 'sw.js') {
           res.setHeader('Cache-Control', 'no-cache, must-revalidate');
         }
-        if (ext === '.png') {
+        if (BINARY_STATIC_EXTS.has(ext)) {
           const buf = await readAssetBuffer(assetKey);
           res.type(mime).send(buf);
         } else {

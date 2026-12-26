@@ -1,0 +1,115 @@
+@import "tailwindcss";
+@import "react-day-picker/style.css";
+
+@theme {
+  --color-brand-950: #102442;
+  --color-brand-900: #1b365d;
+  --color-brand-800: #234678;
+  --color-brand-700: #2b6cb0;
+  --color-brand-600: #1d4ed8;
+  --color-brand-100: #dbeafe;
+  --color-brand-50: #eef3f9;
+  --color-surface: #f1f5f9;
+  --color-card: #ffffff;
+  --color-border: #cbd5e1;
+  --color-ink: #1e293b;
+  --color-muted: #64748b;
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", system-ui, -apple-system, sans-serif;
+    background-color: var(--color-surface);
+    color: var(--color-ink);
+    font-size: 13px;
+    line-height: 1.45;
+    overflow-x: hidden;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+}
+
+/* Native <dialog> modal scroll chaining prevention (Modern Web Guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  max-width: min(96vw, 860px);
+  max-height: 92vh;
+  overflow: visible;
+}
+
+dialog::backdrop {
+  background: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* React Day Picker theme integration with engineering navy (#1b365d) */
+.rdp-root {
+  --rdp-accent-color: #1b365d;
+  --rdp-accent-background-color: #dbeafe;
+  --rdp-range_middle-background-color: #e2ecf8;
+  --rdp-range_middle-color: #1b365d;
+  --rdp-day-height: 32px;
+  --rdp-day-width: 32px;
+  --rdp-day_button-height: 30px;
+  --rdp-day_button-width: 30px;
+  --rdp-font-family: inherit;
+  font-size: 12.5px;
+}
+
+/* Compact engineering form controls */
+.eng-input {
+  width: 100%;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background-color: #ffffff;
+  padding: 6px 9px;
+  font-size: 12.5px;
+  color: #1e293b;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.eng-input:focus {
+  outline: none;
+  border-color: #2b6cb0;
+  box-shadow: 0 0 0 2px rgba(43, 108, 176, 0.16);
+}
+
+.eng-input:disabled {
+  background-color: #f8fafc;
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+
+.eng-label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #475569;
+  margin-bottom: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
