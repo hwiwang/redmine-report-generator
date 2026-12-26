@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import os from 'node:os';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import Handlebars from 'handlebars';
 import { readAssetText } from '../config/runtime-paths.js';
 import { CustomFieldDisplayItem, NormalizedIssue, ReportDataset, ReportOptions } from '../redmine/types.js';
@@ -112,9 +112,10 @@ export function findBrowserExecutable(): string | null {
     'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
     'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
     ...(localAppData ? [path.join(localAppData, 'Microsoft', 'Edge', 'Application', 'msedge.exe')] : []),
+    '/usr/bin/google-chrome',
     '/usr/bin/chromium',
     '/usr/bin/chromium-browser',
-    '/usr/bin/google-chrome',
+    '/snap/bin/chromium',
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   ];
 
@@ -243,6 +244,51 @@ export async function renderReportHtml(
   });
 }
 
+async function withEphemeralHtmlUrl<T>(
+  html: string,
+  fn: (pageUrl: string) => Promise<T>
+): Promise<T> {
+  const body = Buffer.from(html, 'utf8');
+  const tokenPath = `/r-${crypto.randomBytes(24).toString('hex')}.html`;
+
+  const server = http.createServer((req, res) => {
+    if (req.method === 'GET' && req.url === tokenPath) {
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Length': body.length,
+        'Cache-Control': 'no-store',
+        Connection: 'close',
+      });
+      res.end(body);
+      return;
+    }
+    res.writeHead(404, { Connection: 'close' });
+    res.end('Not Found');
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+
+  const addr = server.address() as AddressInfo | null;
+  if (!addr || typeof addr.port !== 'number') {
+    server.close();
+    throw new Error('Failed to bind ephemeral loopback HTTP server for PDF rendering.');
+  }
+  const pageUrl = `http://127.0.0.1:${addr.port}${tokenPath}`;
+
+  try {
+    return await fn(pageUrl);
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
 export async function generatePdfReport(
   dataset: ReportDataset,
   options?: Pick<ReportOptions, 'orientation'>,
@@ -262,60 +308,57 @@ export async function generatePdfReport(
     orientation: isLandscape ? 'landscape' : 'portrait',
   });
   const htmlBytes = Buffer.byteLength(html, 'utf8');
-  const tmpHtmlPath = path.join(os.tmpdir(), `redmine-report-${crypto.randomUUID()}.html`);
-  await fs.writeFile(tmpHtmlPath, html, 'utf8');
   console.log(
     `[pdf] Rendering ${dataset.issues.length} issues (HTML ${(htmlBytes / (1024 * 1024)).toFixed(2)} MB) via ${executablePath}`
   );
 
   const hasCustomHtml = Boolean(dataset.customHtmlTemplate && dataset.customHtmlTemplate.trim() !== '');
-  const tmpFileUrl = pathToFileURL(tmpHtmlPath).href;
 
   try {
-    const pdfUint8 = await withPdfPage(executablePath, async (page) => {
-      if (hasCustomHtml) {
-        await page.setJavaScriptEnabled(false);
-        await page.setRequestInterception(true);
-        page.on('request', (req) => {
-          if (req.isInterceptResolutionHandled()) return;
-          const reqUrl = req.url();
-          if (reqUrl === tmpFileUrl || reqUrl.startsWith('data:')) {
-            void req.continue();
-          } else {
-            void req.abort('blockedbyclient');
-          }
-        });
-      }
-      await page.goto(tmpFileUrl, { waitUntil: 'load', timeout: 180_000 });
-      return page.pdf({
-        format: 'A4',
-        landscape: isLandscape,
-        printBackground: true,
-        timeout: 180_000,
-        displayHeaderFooter: true,
-        headerTemplate: `<div style="width:100%;font-size:8px;color:#64748b;padding:0 11mm;display:flex;justify-content:space-between;font-family:${PDF_HEADER_FOOTER_FONT};">
+    const pdfUint8 = await withEphemeralHtmlUrl(html, (pageUrl) =>
+      withPdfPage(executablePath, async (page) => {
+        if (hasCustomHtml) {
+          await page.setJavaScriptEnabled(false);
+          await page.setRequestInterception(true);
+          page.on('request', (req) => {
+            if (req.isInterceptResolutionHandled()) return;
+            const reqUrl = req.url();
+            if (reqUrl === pageUrl || reqUrl.startsWith('data:')) {
+              void req.continue();
+            } else {
+              void req.abort('blockedbyclient');
+            }
+          });
+        }
+        await page.goto(pageUrl, { waitUntil: 'load', timeout: 180_000 });
+        return page.pdf({
+          format: 'A4',
+          landscape: isLandscape,
+          printBackground: true,
+          timeout: 180_000,
+          displayHeaderFooter: true,
+          headerTemplate: `<div style="width:100%;font-size:8px;color:#64748b;padding:0 11mm;display:flex;justify-content:space-between;font-family:${PDF_HEADER_FOOTER_FONT};">
         <span>${escapeHtml(dataset.companyName)} · ${escapeHtml(dataset.projectTitle)}</span>
         <span>${escapeHtml(dataset.titleEn)}</span>
       </div>`,
-        footerTemplate: `<div style="width:100%;font-size:8px;color:#64748b;padding:0 11mm;display:flex;justify-content:space-between;font-family:${PDF_HEADER_FOOTER_FONT};">
+          footerTemplate: `<div style="width:100%;font-size:8px;color:#64748b;padding:0 11mm;display:flex;justify-content:space-between;font-family:${PDF_HEADER_FOOTER_FONT};">
         <span>Generated: ${escapeHtml(dataset.generatedDate)}</span>
         <span>Page <span class="pageNumber"></span> / <span class="totalPages"></span></span>
       </div>`,
-        margin: {
-          top: '15mm',
-          bottom: '15mm',
-          left: '11mm',
-          right: '11mm',
-        },
-      });
-    });
+          margin: {
+            top: '15mm',
+            bottom: '15mm',
+            left: '11mm',
+            right: '11mm',
+          },
+        });
+      })
+    );
     console.log(`[pdf] Completed ${(pdfUint8.length / (1024 * 1024)).toFixed(2)} MB PDF in ${Date.now() - t0}ms`);
     return Buffer.from(pdfUint8);
   } catch (err) {
     console.error(`[pdf] Failed after ${Date.now() - t0}ms:`, err);
     throw err;
-  } finally {
-    await fs.rm(tmpHtmlPath, { force: true }).catch(() => {});
   }
 }
 

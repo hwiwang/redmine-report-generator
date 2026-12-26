@@ -42,7 +42,7 @@ function defaultLaunchBrowser(executablePath: string): Promise<Browser> {
       '--disable-gpu',
       '--disable-extensions',
       '--font-render-hinting=none',
-      '--allow-file-access-from-files',
+      '--no-proxy-server',
     ],
   });
 }
