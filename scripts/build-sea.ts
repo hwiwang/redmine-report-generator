@@ -31,6 +31,50 @@ async function computeBuildId(filePaths: string[]): Promise<string> {
   return hash.digest('hex').slice(0, 12);
 }
 
+async function findWindowsSigntool(): Promise<string | null> {
+  try {
+    const out = execFileSync('where.exe', ['signtool.exe'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const first = out.split(/\r?\n/).map((s) => s.trim()).find(Boolean);
+    if (first) return first;
+  } catch {
+    // Fall back to Windows Kits SDK paths
+  }
+  const kitsBin = path.join('C:\\Program Files (x86)\\Windows Kits\\10\\bin');
+  try {
+    const entries = await fs.readdir(kitsBin, { withFileTypes: true });
+    const versions = entries
+      .filter((e) => e.isDirectory() && /^\d+\./.test(e.name))
+      .map((e) => e.name)
+      .sort()
+      .reverse();
+    for (const ver of versions) {
+      const candidate = path.join(kitsBin, ver, 'x64', 'signtool.exe');
+      try {
+        await fs.access(candidate);
+        return candidate;
+      } catch {
+        // try next SDK version
+      }
+    }
+  } catch {
+    // Windows Kits not installed
+  }
+  return null;
+}
+
+async function stripAuthenticodeSignatureIfAvailable(exePath: string): Promise<void> {
+  const signtool = await findWindowsSigntool();
+  if (!signtool) {
+    console.log('[4/4] signtool.exe not found; skipping original Authenticode signature removal.');
+    return;
+  }
+  try {
+    execFileSync(signtool, ['remove', '/s', exePath], { stdio: 'inherit' });
+  } catch (err) {
+    console.warn('[4/4] Warning: signtool remove failed (continuing with postject):', err);
+  }
+}
+
 async function main(): Promise<void> {
   if (process.platform !== 'win32' || process.arch !== 'x64') {
     throw new Error(`Current SEA build script targets win32-x64 (got ${process.platform}-${process.arch}).`);
@@ -124,6 +168,7 @@ async function main(): Promise<void> {
 
   console.log(`[4/4] Injecting SEA blob into ${DIST_EXE_PATH}...`);
   await fs.copyFile(process.execPath, DIST_EXE_PATH);
+  await stripAuthenticodeSignatureIfAvailable(DIST_EXE_PATH);
   const postjectCli = path.join(ROOT, 'node_modules', 'postject', 'dist', 'cli.js');
   execFileSync(
     process.execPath,
