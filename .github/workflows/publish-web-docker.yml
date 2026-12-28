@@ -13,6 +13,7 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'tsconfig.json'
+      - 'tsconfig.server.json'
       - 'vitest.config.ts'
       - 'deploy/Dockerfile'
       - 'deploy/docker-entrypoint.sh'

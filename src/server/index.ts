@@ -143,7 +143,12 @@ export function createApp() {
   return app;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]).endsWith('index.ts')) {
+const entryScript = process.argv[1] ? path.resolve(process.argv[1]) : '';
+const isDirectServerEntry =
+  entryScript.endsWith(path.join('server', 'index.ts')) ||
+  entryScript.endsWith(path.join('server', 'index.js'));
+
+if (isDirectServerEntry) {
   const app = createApp();
   const server = app.listen(PORT, () => {
     console.log(`Redmine Report Generator Web UI: http://localhost:${PORT}`);
