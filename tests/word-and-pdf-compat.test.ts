@@ -2,7 +2,7 @@ import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import { computeDxaColumnWidths, fitPx, generateLayoutWordReport } from '../src/generators/layout-word.js';
 import { renderReportHtml } from '../src/generators/pdf.js';
-import { fitCm } from '../src/generators/word.js';
+import { computeDocxWalkingDepth, fitCm } from '../src/generators/word.js';
 import { IssueMediaResult } from '../src/redmine/media.js';
 import { buildReportDataset } from '../src/redmine/normalizer.js';
 import { RedmineIssue, RedmineMetadata, ReportOptions, ReportTemplateLayout } from '../src/redmine/types.js';
@@ -134,5 +134,19 @@ describe('Word & PDF Cross-Platform Layout Compatibility', () => {
     expect(html).toContain('break-inside: avoid;');
     expect(html).toContain('.issue-card-header');
     expect(html).toContain('break-after: avoid;');
+  });
+
+  it('scales docx-templates maximumWalkingDepth for large issue datasets to prevent false infinite-loop errors', () => {
+    const smallDepth = computeDocxWalkingDepth({ issues: [] });
+    expect(smallDepth).toBe(1_000_000);
+
+    const largeIssues = Array.from({ length: 1200 }, () => ({
+      customFieldsList: Array.from({ length: 8 }, () => ({ key: 'cf', name: 'k', value: 'v' })),
+      journals: Array.from({ length: 3 }, () => ({ id: 1, user: 'u', createdOn: '', notes: '', changesSummary: '' })),
+      otherAttachmentImages: [],
+    })) as never;
+    const largeDepth = computeDocxWalkingDepth({ issues: largeIssues });
+    expect(largeDepth).toBeGreaterThan(10_000_000);
+    expect(largeDepth).toBeLessThanOrEqual(50_000_000);
   });
 });

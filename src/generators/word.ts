@@ -8,6 +8,23 @@ import { generateLayoutWordReport, generateSingleIssueWordReport } from './layou
 
 const DEFAULT_WORD_TEMPLATE = path.resolve(process.cwd(), 'templates', 'word', 'report-template.docx');
 const CM_PER_PX_96DPI = 2.54 / 96;
+const MIN_DOCX_WALKING_DEPTH = 1_000_000;
+const MAX_DOCX_WALKING_DEPTH = 50_000_000;
+
+export function computeDocxWalkingDepth(dataset: Pick<ReportDataset, 'issues'>): number {
+  const envOverride = Number(process.env.DOCX_MAX_WALKING_DEPTH);
+  if (Number.isFinite(envOverride) && envOverride >= MIN_DOCX_WALKING_DEPTH) {
+    return Math.floor(envOverride);
+  }
+  const issueCount = dataset.issues?.length ?? 0;
+  let extraRows = 0;
+  for (const item of dataset.issues ?? []) {
+    extraRows += (item.customFieldsList?.length ?? 0) + (item.journals?.length ?? 0) + (item.otherAttachmentImages?.length ?? 0);
+  }
+  // Each issue card walks ~1,500-4,000 XML nodes in report-template.docx; scale generously while keeping loop protection
+  const estimated = 500_000 + issueCount * 12_000 + extraRows * 800;
+  return Math.min(MAX_DOCX_WALKING_DEPTH, Math.max(MIN_DOCX_WALKING_DEPTH, estimated));
+}
 
 let cachedDefaultWordTemplate: Buffer | null = null;
 
@@ -111,6 +128,7 @@ export async function generateWordReport(
     cmdDelimiter: ['{{', '}}'],
     failFast: false,
     noSandbox: true,
+    maximumWalkingDepth: computeDocxWalkingDepth(dataset),
     additionalJsContext: {
       renderSideImg: (img: ProcessedImage | null | undefined) => buildImageResult(img, 7.6, 5.8),
       renderWideImg: (img: ProcessedImage | null | undefined) => buildImageResult(img, 14.0, 8.8),
