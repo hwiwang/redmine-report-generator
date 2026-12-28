@@ -470,7 +470,10 @@ export function App() {
 
   const enterWorkbenchFromSession = useCallback(
     async (sessionSummary: SessionSummary, connList: RedmineConnection[], preferredConnId = '') => {
+      dataAbortRef.current?.abort();
+      layoutAbortRef.current?.abort();
       setSession(sessionSummary);
+      setMetadata(null);
       setGateNotice(null);
 
       let resolvedConnId = preferredConnId;
@@ -485,6 +488,8 @@ export function App() {
       setActivePresetId('__auto__');
       setSelectedMediaSlotKeys(null);
       setSelectedStatDimKeys([]);
+      setLayoutHtml('');
+      setLayoutMetaText('');
       setLayoutLoadedOnce(false);
       setLayoutDirty(true);
       setDesignerEnabled(false);
@@ -568,6 +573,30 @@ export function App() {
     },
     []
   );
+
+  // Auto-load layout preview when already viewing Report Preview tab after switching servers
+  useEffect(() => {
+    if (
+      session &&
+      metadata &&
+      activeTab === 'reportTab' &&
+      reportSubMode === 'preview' &&
+      layoutDirty &&
+      !layoutLoadedOnce &&
+      !layoutLoading
+    ) {
+      void loadLayoutPreview();
+    }
+  }, [
+    session,
+    metadata,
+    activeTab,
+    reportSubMode,
+    layoutDirty,
+    layoutLoadedOnce,
+    layoutLoading,
+    loadLayoutPreview,
+  ]);
 
   // Initial bootstrap (SW + existing session or auto-connect default server)
   useEffect(() => {

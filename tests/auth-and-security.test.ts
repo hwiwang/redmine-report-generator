@@ -483,6 +483,32 @@ describe('Dual Auth, Cross-Site Manager RBAC, SSRF Guard, Session Isolation & PW
 
     const attAllowed = await fetch(`${appBaseUrl}/api/media/5001`, { headers: { Cookie: cookieA } });
     expect(attAllowed.status).toBe(200);
+    expect(attAllowed.headers.get('cache-control')).toContain('max-age=3600');
+    const attStaleInst = await fetch(`${appBaseUrl}/api/media/5001?variant=medium&inst=stale-other-site`, {
+      headers: { Cookie: cookieA },
+    });
+    expect(attStaleInst.status).toBe(409);
+    expect(attStaleInst.headers.get('cache-control')).toContain('no-store');
+    const htmlPreviewA = await fetch(`${appBaseUrl}/api/preview/html`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+      body: JSON.stringify({
+        filter: {},
+        options: {
+          titleZh: 'Alpha Preview',
+          titleEn: 'Alpha Preview',
+          groupBy: 'none',
+          splitByGroup: false,
+          includeJournals: false,
+          formats: ['pdf'],
+        },
+      }),
+    });
+    expect(htmlPreviewA.status).toBe(200);
+    const htmlPreviewBody = await htmlPreviewA.text();
+    expect(htmlPreviewBody).toMatch(
+      /\/api\/media\/5001\?variant(?:=|&#x3D;)medium(?:&|&amp;)inst(?:=|&#x3D;)[a-f0-9]{12}/
+    );
     const attForbidden = await fetch(`${appBaseUrl}/api/media/6001`, { headers: { Cookie: cookieA } });
     expect(attForbidden.status).toBe(403);
 
@@ -579,6 +605,14 @@ describe('Dual Auth, Cross-Site Manager RBAC, SSRF Guard, Session Isolation & PW
     }).then((r) => r.json());
     expect(metaAdmin.authContext.isAdmin).toBe(true);
     expect(metaAdmin.projects.length).toBe(2);
+
+    // Missing attachment returns a placeholder image with Cache-Control: no-store (never cached 1h)
+    const missingAttRes = await fetch(`${appBaseUrl}/api/media/999999?variant=medium`, {
+      headers: { Cookie: cookieAdmin },
+    });
+    expect(missingAttRes.status).toBe(200);
+    expect(missingAttRes.headers.get('content-type')).toContain('image/jpeg');
+    expect(missingAttRes.headers.get('cache-control')).toContain('no-store');
 
     // 6. Logout destroys session
     const logoutRes = await fetch(`${appBaseUrl}/api/auth/logout`, {

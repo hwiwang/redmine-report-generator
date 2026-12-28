@@ -235,7 +235,7 @@ export class MediaService {
   public async getAttachmentVariant(
     attachmentId: number,
     variant: 'thumb' | 'medium' = 'medium'
-  ): Promise<{ buffer: Buffer; filename: string; contentType: string }> {
+  ): Promise<{ buffer: Buffer; filename: string; contentType: string; isPlaceholder: boolean }> {
     try {
       const loaded = await this.getOrBuildAttachmentVariants(attachmentId, undefined, {
         loadThumbBuffer: variant === 'thumb',
@@ -244,17 +244,28 @@ export class MediaService {
       const chosen = variant === 'thumb' ? loaded.thumb : loaded.medium;
       if (chosen.buffer.length === 0) {
         const placeholder = await buildPlaceholderImage(attachmentId, 'Not an image');
-        return { buffer: placeholder.buffer, filename: `${attachmentId}.jpg`, contentType: 'image/jpeg' };
+        return {
+          buffer: placeholder.buffer,
+          filename: `${attachmentId}.jpg`,
+          contentType: 'image/jpeg',
+          isPlaceholder: true,
+        };
       }
       return {
         buffer: chosen.buffer,
         filename: loaded.meta.filename || `${attachmentId}.jpg`,
         contentType: 'image/jpeg',
+        isPlaceholder: false,
       };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const placeholder = await buildPlaceholderImage(attachmentId, message);
-      return { buffer: placeholder.buffer, filename: `${attachmentId}.jpg`, contentType: 'image/jpeg' };
+      return {
+        buffer: placeholder.buffer,
+        filename: `${attachmentId}.jpg`,
+        contentType: 'image/jpeg',
+        isPlaceholder: true,
+      };
     }
   }
 

@@ -730,9 +730,20 @@ export function createApiRouter(config: ServerConfig): Router {
       const variant = req.query.variant === 'thumb' ? 'thumb' : 'medium';
       const client = new RedmineClient(ctx.redmineUrl, ctx.auth, { skipHostAllowlist: ctx.skipHostAllowlist });
       const mediaService = new MediaService(client, config.cacheDir);
+
+      const requestedInst = typeof req.query.inst === 'string' ? req.query.inst.trim() : '';
+      if (requestedInst && requestedInst !== mediaService.instanceKey) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(409).json({ error: 'Redmine 数据源已切换，请刷新排版预览。' });
+        return;
+      }
+
       const result = await mediaService.getAttachmentVariant(attachmentId, variant);
       res.setHeader('Content-Type', result.contentType);
-      res.setHeader('Cache-Control', 'private, max-age=3600');
+      res.setHeader(
+        'Cache-Control',
+        result.isPlaceholder ? 'no-store' : 'private, max-age=3600'
+      );
       res.send(result.buffer);
     } catch (err) {
       next(err);
@@ -868,7 +879,12 @@ export function createApiRouter(config: ServerConfig): Router {
         }
       }
 
-      const lazyMediaMap = mediaService.buildLazyIssuesMedia(allIssues, metadata.customFields, '/api/media', '');
+      const lazyMediaMap = mediaService.buildLazyIssuesMedia(
+        allIssues,
+        metadata.customFields,
+        '/api/media',
+        `inst=${encodeURIComponent(mediaService.instanceKey)}`
+      );
       const fullDataset = buildReportDataset(allIssues, lazyMediaMap, metadata, options, ctx.redmineUrl);
 
       const shownCount = Number.isFinite(previewLimit) ? Math.min(allIssues.length, previewLimit) : allIssues.length;
