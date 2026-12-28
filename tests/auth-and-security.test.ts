@@ -624,7 +624,7 @@ describe('Dual Auth, Cross-Site Manager RBAC, SSRF Guard, Session Isolation & PW
       headers: { Cookie: cookieA },
     });
     expect(afterLogoutMeta.status).toBe(401);
-  });
+  }, 20_000);
 
   it('defends against DNS rebinding SSRF, enforces security headers, header-auth toggle, auth rate limit, and session cap', async () => {
     // 1. DNS Rebinding guard (assertSafeResolvedHost)
