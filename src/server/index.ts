@@ -146,7 +146,8 @@ export function createApp() {
 const entryScript = process.argv[1] ? path.resolve(process.argv[1]) : '';
 const isDirectServerEntry =
   entryScript.endsWith(path.join('server', 'index.ts')) ||
-  entryScript.endsWith(path.join('server', 'index.js'));
+  entryScript.endsWith(path.join('server', 'index.js')) ||
+  entryScript.endsWith(path.join('server', 'index.cjs'));
 
 if (isDirectServerEntry) {
   const app = createApp();

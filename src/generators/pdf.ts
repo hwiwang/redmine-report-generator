@@ -26,7 +26,7 @@ export { closeSharedPdfBrowser, getPdfBrowserStats };
 const DEFAULT_HBS_PATH = path.resolve(process.cwd(), 'templates', 'pdf', 'report.hbs');
 const DEFAULT_CSS_PATH = path.resolve(process.cwd(), 'templates', 'pdf', 'report.css');
 const PDF_HEADER_FOOTER_FONT =
-  "'Microsoft YaHei','PingFang SC','Noto Sans CJK SC','WenQuanYi Micro Hei',Arial,sans-serif";
+  "'Microsoft YaHei','PingFang SC','Noto Sans CJK SC','WenQuanYi Micro Hei','WenQuanYi Zen Hei',Arial,sans-serif";
 
 let cachedDefaultCompiledHbs: HandlebarsTemplateDelegate | null = null;
 let cachedDefaultCssSrc: string | null = null;

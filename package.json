@@ -10,6 +10,7 @@
     "cli": "tsx src/cli/index.ts",
     "init-templates": "tsx scripts/generate-word-template.ts",
     "build:server": "tsc -p tsconfig.server.json",
+    "build:docker": "tsx scripts/build-docker-bundle.ts",
     "build:web": "vite build --config web/vite.config.ts",
     "build": "tsc --noEmit && tsc -p web/tsconfig.json --noEmit && npm run build:server && npm run build:web",
     "build:exe": "npm run build:web && tsx scripts/build-sea.ts",

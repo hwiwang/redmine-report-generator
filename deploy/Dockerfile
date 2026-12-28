@@ -1,5 +1,5 @@
-# Stage 1: Build compiled backend JS, Web SPA bundle, and default Word template
-FROM node:24-bookworm-slim AS builder
+# Stage 1: Cross-platform builder (runs natively on $BUILDPLATFORM; produces arch-independent JS/Web/templates)
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS builder
 
 WORKDIR /app
 
@@ -13,20 +13,24 @@ COPY templates ./templates
 COPY config ./config
 COPY scripts ./scripts
 
-RUN npm run build:server \
+RUN npm run build:docker \
   && npm run build:web \
   && npm run init-templates
 
-# Stage 2: Minimal production runtime (production deps only, no devDependencies or TS/Web sources)
-FROM node:24-bookworm-slim AS runtime
+# Stage 2: Alpine slim production runtime (~480-550 MB unpacked; only sharp in node_modules)
+FROM node:24-alpine AS runtime
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apk add --no-cache \
     chromium \
-    fonts-wqy-microhei \
-    fonts-liberation \
+    nss \
+    freetype \
+    harfbuzz \
+    fontconfig \
     ca-certificates \
+    font-wqy-zenhei \
+    ttf-freefont \
   && fc-cache -f \
-  && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
+  && rm -rf /var/cache/apk/* /tmp/*
 
 ENV CHROME_PATH=/usr/bin/chromium
 ENV PORT=3100
@@ -35,12 +39,13 @@ ENV NODE_OPTIONS="--max-old-space-size=512"
 
 WORKDIR /app
 
-COPY package*.json ./
-RUN npm ci --omit=dev --no-audit --no-fund \
+COPY --from=builder /app/dist/runtime-package.json ./package.json
+RUN npm install --omit=dev --no-audit --no-fund --no-package-lock \
   && npm cache clean --force \
-  && rm -rf /root/.npm
+  && rm -rf /root/.npm /tmp/*
 
-COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/dist/server ./dist/server
+COPY --from=builder /app/dist/public ./dist/public
 COPY --from=builder /app/templates ./templates
 COPY --from=builder /app/templates ./templates-default
 COPY --from=builder /app/config ./config
@@ -56,4 +61,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 3100) + '/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
-CMD ["node", "dist/server/server/index.js"]
+CMD ["node", "dist/server/index.cjs"]

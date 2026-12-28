@@ -49,8 +49,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Typecheck
-        run: npm run build
+      - name: Typecheck & build
+        run: npm run build && npm run build:docker
 
       - name: Run tests
         run: npm test
@@ -87,6 +87,35 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=sha,prefix=sha-
+
+      - name: Smoke test Alpine runtime image (linux/amd64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./deploy/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: redmine-report-smoke:local
+          cache-from: type=gha
+
+      - name: Verify image size, sharp, chromium & /api/health
+        run: |
+          docker images redmine-report-smoke:local
+          docker run --rm --entrypoint node redmine-report-smoke:local -e "console.log('sharp ok:', require('sharp').versions.vips)"
+          docker run --rm --entrypoint /usr/bin/chromium redmine-report-smoke:local --version
+          docker run -d --name smoke-engine -p 127.0.0.1:3199:3100 redmine-report-smoke:local
+          trap 'docker rm -f smoke-engine >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:3199/api/health; then
+              echo ""
+              curl -fsS http://127.0.0.1:3199/ | grep -q '<div id="root">'
+              echo "Container smoke test passed!"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs smoke-engine
+          exit 1
 
       - name: Build and push Docker image
         uses: docker/build-push-action@v6
