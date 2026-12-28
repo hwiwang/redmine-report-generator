@@ -14,6 +14,7 @@ import {
   generatePdfReport,
   getPdfBrowserStats,
   renderReportHtml,
+  rewriteTrustedFileImageUris,
 } from '../src/generators/pdf.js';
 import { generateWordReport } from '../src/generators/word.js';
 import { IssueMediaResult, resizeToJpeg } from '../src/redmine/media.js';
@@ -196,15 +197,37 @@ describe('Excel / Word / PDF generators (Universal Dynamic Slots)', () => {
     expect(cfPairRow2Cells).toEqual(['Discipline', 'PP', '', '']);
 
     if (findBrowserExecutable()) {
-      // Also verify file:// disk-backed medium image rendering in PDF (matching MediaService output)
-      const fileImgPath = path.join(tmpDir, 'file-backed-medium.jpg');
-      await fs.writeFile(fileImgPath, asFoundImg.medium.buffer);
-      asFoundImg.medium.dataUri = pathToFileURL(fileImgPath).href;
+      // Verify file:// disk-backed medium images render and embed as real JPEG XObjects in PDF
+      const fileImgPath1 = path.join(tmpDir, 'file-backed-asfound.jpg');
+      const fileImgPath2 = path.join(tmpDir, 'file-backed-closed.jpg');
+      const savedClosedBuf = closedImg.medium.buffer;
+      await fs.writeFile(fileImgPath1, asFoundImg.medium.buffer);
+      await fs.writeFile(fileImgPath2, savedClosedBuf);
+      asFoundImg.medium.dataUri = pathToFileURL(fileImgPath1).href;
       asFoundImg.medium.buffer = Buffer.alloc(0);
+      closedImg.medium.dataUri = pathToFileURL(fileImgPath2).href;
+      closedImg.medium.buffer = Buffer.alloc(0);
+
+      // Verify arbitrary untrusted file:// URI is never rewritten into loopback asset allowlist
+      const untrustedCheck = rewriteTrustedFileImageUris(
+        `<img src="${asFoundImg.medium.dataUri}" /><img src="file:///etc/hosts" />`,
+        new Map([[asFoundImg.medium.dataUri, fileImgPath1]]),
+        '/r-test/img/'
+      );
+      expect(untrustedCheck.html).toContain('/r-test/img/0.jpg');
+      expect(untrustedCheck.html).toContain('file:///etc/hosts');
+      expect(untrustedCheck.routeToAsset.size).toBe(1);
 
       const pdfBuf = await generatePdfReport(dataset, { orientation: 'portrait' });
       expect(pdfBuf.subarray(0, 5).toString()).toBe('%PDF-');
       expect(pdfBuf.length).toBeGreaterThan(15000);
+      const pdfLatin1 = pdfBuf.toString('latin1');
+      const embeddedImageCount = (pdfLatin1.match(/\/Subtype\s*\/Image\b/g) ?? []).length;
+      expect(embeddedImageCount).toBeGreaterThanOrEqual(3);
+      expect(pdfLatin1).toContain('/DCTDecode');
+
+      // Restore medium buffer for subsequent Word designer test while keeping file:// URI for PDF
+      closedImg.medium.buffer = savedClosedBuf;
     }
 
     // Designer TemplateLayout rendering (HTML + native Word + Landscape PDF)

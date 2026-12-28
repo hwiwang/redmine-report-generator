@@ -4,9 +4,16 @@ import { existsSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import Handlebars from 'handlebars';
 import { readAssetText } from '../config/runtime-paths.js';
-import { CustomFieldDisplayItem, NormalizedIssue, ReportDataset, ReportOptions } from '../redmine/types.js';
+import {
+  CustomFieldDisplayItem,
+  NormalizedIssue,
+  ProcessedImage,
+  ReportDataset,
+  ReportOptions,
+} from '../redmine/types.js';
 import { renderLayoutHtml } from './layout-html.js';
 import {
   closeSharedPdfBrowser,
@@ -244,15 +251,111 @@ export async function renderReportHtml(
   });
 }
 
-async function withEphemeralHtmlUrl<T>(
+const IMAGE_MIME_BY_EXT: Record<string, string> = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.bmp': 'image/bmp',
+  '.svg': 'image/svg+xml',
+};
+
+function collectDatasetFileImagePaths(dataset: ReportDataset): Map<string, string> {
+  const fileUriToPath = new Map<string, string>();
+  const registerImg = (img: ProcessedImage | null | undefined) => {
+    if (!img) return;
+    for (const uri of [img.medium?.dataUri, img.thumb?.dataUri]) {
+      if (!uri || !uri.startsWith('file://') || fileUriToPath.has(uri)) continue;
+      try {
+        fileUriToPath.set(uri, fileURLToPath(uri));
+      } catch {
+        // Ignore malformed file:// URI
+      }
+    }
+  };
+
+  const visitIssue = (issue: NormalizedIssue) => {
+    for (const imgs of Object.values(issue.customImagesByKey ?? {})) {
+      for (const img of imgs) registerImg(img);
+    }
+    for (const slot of issue.mediaSlots ?? []) {
+      registerImg(slot.primary);
+      for (const img of slot.images ?? []) registerImg(img);
+    }
+    for (const pair of issue.slotPairs ?? []) {
+      registerImg(pair.left.primary);
+      for (const img of pair.left.images ?? []) registerImg(img);
+      if (pair.right) {
+        registerImg(pair.right.primary);
+        for (const img of pair.right.images ?? []) registerImg(img);
+      }
+    }
+    for (const img of issue.otherAttachmentImages ?? []) registerImg(img);
+    for (const img of issue.allAttachmentImages ?? []) registerImg(img);
+  };
+
+  for (const issue of dataset.issues ?? []) visitIssue(issue);
+  for (const group of dataset.groups ?? []) {
+    for (const issue of group.items ?? []) visitIssue(issue);
+  }
+
+  return fileUriToPath;
+}
+
+export function rewriteTrustedFileImageUris(
   html: string,
-  fn: (pageUrl: string) => Promise<T>
+  fileUriToPath: Map<string, string>,
+  assetPathPrefix: string
+): { html: string; routeToAsset: Map<string, { filePath: string; contentType: string }> } {
+  const routeToAsset = new Map<string, { filePath: string; contentType: string }>();
+  if (fileUriToPath.size === 0) {
+    return { html, routeToAsset };
+  }
+
+  let rewritten = html;
+  let idx = 0;
+  for (const [fileUri, filePath] of fileUriToPath.entries()) {
+    const ext = path.extname(filePath).toLowerCase();
+    const contentType = IMAGE_MIME_BY_EXT[ext] || 'application/octet-stream';
+    const routePath = `${assetPathPrefix}${idx++}${ext || '.bin'}`;
+    routeToAsset.set(routePath, { filePath, contentType });
+
+    const escapedUri = escapeHtml(fileUri);
+    if (escapedUri !== fileUri && rewritten.includes(escapedUri)) {
+      rewritten = rewritten.replaceAll(escapedUri, routePath);
+    }
+    if (rewritten.includes(fileUri)) {
+      rewritten = rewritten.replaceAll(fileUri, routePath);
+    }
+  }
+
+  return { html: rewritten, routeToAsset };
+}
+
+async function withEphemeralRenderServer<T>(
+  html: string,
+  fileUriToPath: Map<string, string>,
+  fn: (ctx: { pageUrl: string; assetUrlPrefix: string }) => Promise<T>
 ): Promise<T> {
-  const body = Buffer.from(html, 'utf8');
-  const tokenPath = `/r-${crypto.randomBytes(24).toString('hex')}.html`;
+  const token = crypto.randomBytes(24).toString('hex');
+  const htmlPath = `/r-${token}.html`;
+  const assetPathPrefix = `/r-${token}/img/`;
+  const { html: servedHtml, routeToAsset } = rewriteTrustedFileImageUris(
+    html,
+    fileUriToPath,
+    assetPathPrefix
+  );
+  const body = Buffer.from(servedHtml, 'utf8');
 
   const server = http.createServer((req, res) => {
-    if (req.method === 'GET' && req.url === tokenPath) {
+    if (req.method !== 'GET' || !req.url) {
+      res.writeHead(404, { Connection: 'close' });
+      res.end('Not Found');
+      return;
+    }
+
+    if (req.url === htmlPath) {
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
         'Content-Length': body.length,
@@ -262,6 +365,30 @@ async function withEphemeralHtmlUrl<T>(
       res.end(body);
       return;
     }
+
+    const asset = routeToAsset.get(req.url);
+    if (asset) {
+      void fs
+        .readFile(asset.filePath)
+        .then((buf) => {
+          res.writeHead(200, {
+            'Content-Type': asset.contentType,
+            'Content-Length': buf.length,
+            'Cache-Control': 'no-store',
+            Connection: 'close',
+          });
+          res.end(buf);
+        })
+        .catch((err) => {
+          console.warn(`[pdf] Failed to serve cached image ${asset.filePath}:`, err);
+          if (!res.headersSent) {
+            res.writeHead(404, { Connection: 'close' });
+          }
+          res.end('Not Found');
+        });
+      return;
+    }
+
     res.writeHead(404, { Connection: 'close' });
     res.end('Not Found');
   });
@@ -279,10 +406,12 @@ async function withEphemeralHtmlUrl<T>(
     server.close();
     throw new Error('Failed to bind ephemeral loopback HTTP server for PDF rendering.');
   }
-  const pageUrl = `http://127.0.0.1:${addr.port}${tokenPath}`;
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const pageUrl = `${baseUrl}${htmlPath}`;
+  const assetUrlPrefix = `${baseUrl}${assetPathPrefix}`;
 
   try {
-    return await fn(pageUrl);
+    return await fn({ pageUrl, assetUrlPrefix });
   } finally {
     server.closeAllConnections?.();
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -308,14 +437,15 @@ export async function generatePdfReport(
     orientation: isLandscape ? 'landscape' : 'portrait',
   });
   const htmlBytes = Buffer.byteLength(html, 'utf8');
+  const fileUriToPath = collectDatasetFileImagePaths(dataset);
   console.log(
-    `[pdf] Rendering ${dataset.issues.length} issues (HTML ${(htmlBytes / (1024 * 1024)).toFixed(2)} MB) via ${executablePath}`
+    `[pdf] Rendering ${dataset.issues.length} issues (HTML ${(htmlBytes / (1024 * 1024)).toFixed(2)} MB, ${fileUriToPath.size} disk images) via ${executablePath}`
   );
 
   const hasCustomHtml = Boolean(dataset.customHtmlTemplate && dataset.customHtmlTemplate.trim() !== '');
 
   try {
-    const pdfUint8 = await withEphemeralHtmlUrl(html, (pageUrl) =>
+    const pdfUint8 = await withEphemeralRenderServer(html, fileUriToPath, ({ pageUrl, assetUrlPrefix }) =>
       withPdfPage(executablePath, async (page) => {
         if (hasCustomHtml) {
           await page.setJavaScriptEnabled(false);
@@ -323,7 +453,11 @@ export async function generatePdfReport(
           page.on('request', (req) => {
             if (req.isInterceptResolutionHandled()) return;
             const reqUrl = req.url();
-            if (reqUrl === pageUrl || reqUrl.startsWith('data:')) {
+            if (
+              reqUrl === pageUrl ||
+              reqUrl.startsWith(assetUrlPrefix) ||
+              reqUrl.startsWith('data:')
+            ) {
               void req.continue();
             } else {
               void req.abort('blockedbyclient');
